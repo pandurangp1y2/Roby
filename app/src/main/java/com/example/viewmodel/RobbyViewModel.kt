@@ -197,10 +197,12 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 marathiInput = "",
                 lastQuery = cleaned,
+                activePhrase = null,
+                practiceResult = null,
                 isTranslating = true,
                 noExactMatch = false,
                 statusMessage = null,
-                robbyMessage = "यादव सर अचूक इंग्रजी भाषांतर करत आहेत..."
+                robbyMessage = "भाषांतर होत आहे..."
             )
         }
 

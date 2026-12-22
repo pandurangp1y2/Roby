@@ -18,10 +18,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "SmartTranslator"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val PRIMARY_TIMEOUT_MS = 10_000L
+private const val FALLBACK_TIMEOUT_MS = 18_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -43,18 +44,22 @@ data class SmartTranslation(
 )
 
 /**
- * Context-aware Marathi (including Marathish/Hinglish spoken in Devanagari) -> English
- * translator powered by Firebase AI Logic (Gemini). No API key or user login required.
+ * Fast, context-aware Marathi (including Marathish/Hinglish spoken in Devanagari) -> English
+ * translator powered by Firebase AI Logic.
+ * Uses ultra-fast gemini-3.5-flash-lite (ThinkingLevel.MINIMAL) as primary for ~1-2s latency,
+ * with automatic failover to gemini-4-hydrogen (ThinkingLevel.LOW) on transient errors.
  */
 class SmartTranslator {
+
+    private val cache = ConcurrentHashMap<String, SmartTranslation>()
 
     private val translationSchema = Schema.obj(
         properties = mapOf(
             "english" to Schema.string(
-                description = "Exact, natural, grammatically correct, child-friendly English translation of the Marathi sentence."
+                description = "Exact, natural, simple English translation."
             ),
             "devanagariPronunciation" to Schema.string(
-                description = "Accurate Marathi Devanagari pronunciation guide for how to speak the English sentence aloud (Indian English accent)."
+                description = "Accurate Marathi Devanagari pronunciation (Indian English)."
             )
         )
     )
@@ -62,31 +67,27 @@ class SmartTranslator {
     private val systemInstruction = content {
         text(
             """
-            You are an expert Maharashtra Zilla Parishad primary school English teacher translating spoken Marathi sentences into simple, accurate English for 2nd to 4th grade students.
-
-            STRICT RULES:
-            1. Translate the EXACT meaning of the Marathi sentence accurately in context. Never guess wildly or substitute a different topic.
-            2. Understand English words written in Marathi Devanagari script ("Marathish"/"Hinglish") using context!
-               Examples:
-               - "मोबाईलची चार्जिंग फुल झाली आहे" -> english: "The mobile charging is full." (NOT "flower"!) -> devanagariPronunciation: "द मोबाईल चार्जिंग इज फुल."
-               - "उंदीर सापडला नाही" -> english: "The mouse was not found." (NOT "rod"!) -> devanagariPronunciation: "द माऊस वॉज नॉट फाउंड."
-               - "फॅन चालू कर" -> english: "Turn on the fan." -> devanagariPronunciation: "टर्न ऑन द फॅन."
-               - "मला शाळेत जायचं आहे" -> english: "I want to go to school." -> devanagariPronunciation: "आय वॉन्ट टू गो टू स्कूल."
-            3. Keep the English sentence short, natural, clear, and age-appropriate. End with proper punctuation (., ?, or !).
-            4. Write `devanagariPronunciation` accurately in Marathi Devanagari script so a Marathi child can read the English words aloud correctly (e.g., "फाउंड" not "फाऊनड", "चार्जिंग" not "चारगइंग", "मोबाईल" not "मोबिल").
-            5. Do NOT add praise, explanations, greetings, or extra sentences. Output only the JSON fields.
+            Translate spoken Marathi (or Marathish/Hinglish in Devanagari) into simple, accurate English for grades 2-4.
+            Use context carefully:
+            - "मोबाईलची चार्जिंग फुल झाली आहे" -> english: "The mobile charging is full.", devanagariPronunciation: "द मोबाईल चार्जिंग इज फुल."
+            - "उंदीर सापडला नाही" -> english: "The mouse was not found.", devanagariPronunciation: "द माऊस वॉज नॉट फाउंड."
+            Output only JSON fields. No praise or extra text.
             """.trimIndent()
         )
     }
 
-    private fun buildModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+    private fun buildModel(
+        modelName: String,
+        level: ThinkingLevel,
+        maxTokens: Int
+    ): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = modelName,
             systemInstruction = systemInstruction,
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = translationSchema
-                maxOutputTokens = 4096
+                maxOutputTokens = maxTokens
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = level
                 }
@@ -94,12 +95,21 @@ class SmartTranslator {
         )
 
     private val primaryModel by lazy {
-        // gemini-4-hydrogen defaults to HIGH; LOW minimizes latency safely (MINIMAL throws HTTP 400).
-        buildModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
+        // Ultra-fast model for instant 1-2s short sentence translation
+        buildModel(
+            modelName = "gemini-3.5-flash-lite",
+            level = ThinkingLevel.MINIMAL,
+            maxTokens = 512
+        )
     }
 
     private val fallbackModel by lazy {
-        buildModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
+        // Higher-capacity fallback if flash-lite hits transient error/timeout
+        buildModel(
+            modelName = "gemini-4-hydrogen",
+            level = ThinkingLevel.LOW,
+            maxTokens = 1024
+        )
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -124,14 +134,14 @@ class SmartTranslator {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+            Log.w(TAG, "Primary flash-lite timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!isTransientAiFailure(e)) {
                 throw e
             }
-            Log.w(TAG, "Primary model hit transient error; falling back", e)
+            Log.w(TAG, "Primary flash-lite hit transient error; falling back", e)
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
     }
@@ -142,12 +152,13 @@ class SmartTranslator {
             return Result.failure(IllegalArgumentException("Empty Marathi input"))
         }
 
-        val prompt = "Translate this Marathi sentence into accurate, kid-friendly English with Devanagari pronunciation:\n$cleaned"
+        val cacheKey = cleaned.lowercase().replace(Regex("\\s+"), " ")
+        cache[cacheKey]?.let { return Result.success(it) }
 
         return try {
             val jsonString = runWithFallback { model ->
                 val buffer = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
+                model.generateContentStream(cleaned).collect { chunk ->
                     buffer.append(chunk.text.orEmpty())
                 }
                 buffer.toString()
@@ -171,12 +182,14 @@ class SmartTranslator {
                 EnglishToDevanagari.transliterate(english)
             }
 
-            Result.success(
-                SmartTranslation(
-                    english = english,
-                    devanagariPronunciation = safePronunciation
-                )
+            val result = SmartTranslation(
+                english = english,
+                devanagariPronunciation = safePronunciation
             )
+            if (cache.size < 200) {
+                cache[cacheKey] = result
+            }
+            Result.success(result)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

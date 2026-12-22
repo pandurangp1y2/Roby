@@ -109,9 +109,9 @@ object SpeechEvaluator {
         val ratio = matchedCount.toFloat() / total.toFloat()
 
         val (stars, feedback) = when {
-            ratio >= 0.80f -> 3 to "वाह! अप्रतिम! तुझ्या उच्चाराने यादव सरांना खूप आनंद झाला! ३ तारे!"
-            ratio >= 0.45f -> 2 to "शाब्बास! खूप छान प्रयत्न केलास! आणखी एकदा बोललास की ३ तारे मिळतील!"
-            else -> 1 to "छान सुरुवात! यादव सरांसोबत हळू ऐक आणि पुन्हा बोलून दाखव. तू नक्की करू शकतोस!"
+            ratio >= 0.80f -> 3 to "वाह! शाब्बास! खूप छान!"
+            ratio >= 0.45f -> 2 to "शाब्बास! खूप छान!"
+            else -> 1 to "छान प्रयत्न! पुन्हा एकदा बोलून दाखव."
         }
 
         return PracticeResult(

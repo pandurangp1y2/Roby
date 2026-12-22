@@ -47,6 +47,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -228,13 +229,27 @@ fun HomeScreen(
                 border = BorderStroke(1.5.dp, RobbyTealLight.copy(alpha = 0.6f)),
                 tonalElevation = 2.dp
             ) {
-                Text(
-                    text = uiState.robbyMessage,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = InkDark,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                )
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = uiState.robbyMessage,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = InkDark,
+                        textAlign = TextAlign.Center
+                    )
+                    AnimatedVisibility(visible = uiState.isTranslating) {
+                        LinearProgressIndicator(
+                            color = RobbyTeal,
+                            trackColor = RobbyTealSoft,
+                            modifier = Modifier
+                                .fillMaxWidth(0.75f)
+                                .padding(top = 8.dp)
+                                .height(6.dp)
+                        )
+                    }
+                }
             }
 
             // Transient status message banner (only show when different from Robby's bubble)
