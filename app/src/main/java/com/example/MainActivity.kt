@@ -120,6 +120,7 @@ private fun RobbyAppRoot(
     val audioLevel by viewModel.audioLevel.collectAsStateWithLifecycle()
     val activeSpellingIndex by viewModel.activeSpellingIndex.collectAsStateWithLifecycle()
     val systemMicRequest by viewModel.systemMicRequest.collectAsStateWithLifecycle()
+    val translatorModelState by viewModel.translatorModelState.collectAsStateWithLifecycle()
 
     var pendingMicAction by remember { mutableStateOf<PendingMicAction?>(null) }
     var activeSystemMicMode by remember { mutableStateOf(com.example.audio.ListeningMode.NONE) }
@@ -248,6 +249,7 @@ private fun RobbyAppRoot(
                         mood = mood,
                         listeningMode = listeningMode,
                         audioLevel = audioLevel,
+                        translatorModelState = translatorModelState,
                         onMicAskClick = { runWithMicPermission(PendingMicAction.ASK_MARATHI) },
                         onPracticeClick = { runWithMicPermission(PendingMicAction.PRACTICE_ENGLISH) },
                         viewModel = viewModel
@@ -304,6 +306,7 @@ private fun RobbyAppRoot(
                         mood = mood,
                         listeningMode = listeningMode,
                         audioLevel = audioLevel,
+                        translatorModelState = translatorModelState,
                         onMicAskClick = { runWithMicPermission(PendingMicAction.ASK_MARATHI) },
                         onPracticeClick = { runWithMicPermission(PendingMicAction.PRACTICE_ENGLISH) },
                         viewModel = viewModel
@@ -353,6 +356,7 @@ private fun TabContent(
     mood: com.example.data.RobbyMood,
     listeningMode: com.example.audio.ListeningMode,
     audioLevel: Float,
+    translatorModelState: com.example.audio.TranslatorModelState,
     onMicAskClick: () -> Unit,
     onPracticeClick: () -> Unit,
     viewModel: RobbyViewModel
@@ -364,6 +368,8 @@ private fun TabContent(
             mood = mood,
             listeningMode = listeningMode,
             audioLevel = audioLevel,
+            translatorModelState = translatorModelState,
+            onRetryModelDownload = viewModel::retryTranslatorDownload,
             onMicAskClick = onMicAskClick,
             onMarathiInputChange = viewModel::updateMarathiInput,
             onSubmitQuery = { viewModel.submitMarathiQuery() },

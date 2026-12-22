@@ -4,9 +4,12 @@ import android.app.Application
 import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.audio.EnglishToDevanagari
 import com.example.audio.ListeningMode
+import com.example.audio.OfflineTranslator
 import com.example.audio.RobbyVoiceManager
 import com.example.audio.SpeechEvaluator
+import com.example.audio.TranslatorModelState
 import com.example.data.AppTab
 import com.example.data.BadgeDefinition
 import com.example.data.OfflineDictionary
@@ -40,6 +43,7 @@ data class RobbyUiState(
     val selectedCategory: PhraseCategory? = null,
     val dictionaryQuery: String = "",
     val celebrating: Boolean = false,
+    val isTranslating: Boolean = false,
     val statusMessage: String? = null,
     val showBadgeBanner: BadgeDefinition? = null
 )
@@ -48,6 +52,7 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
 
     private val voiceManager = RobbyVoiceManager(application.applicationContext)
     private val progressRepo = ProgressRepository(application.applicationContext)
+    private val offlineTranslator = OfflineTranslator()
 
     private val _uiState = MutableStateFlow(RobbyUiState())
     val uiState: StateFlow<RobbyUiState> = _uiState.asStateFlow()
@@ -62,6 +67,11 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
     val audioLevel: StateFlow<Float> = voiceManager.audioLevel
     val activeSpellingIndex: StateFlow<Int> = voiceManager.activeSpellingIndex
     val isSpeaking: StateFlow<Boolean> = voiceManager.isSpeaking
+    val translatorModelState: StateFlow<TranslatorModelState> = offlineTranslator.modelState
+
+    fun retryTranslatorDownload() {
+        offlineTranslator.downloadModel()
+    }
 
     private val _systemMicRequest = MutableStateFlow<ListeningMode?>(null)
     val systemMicRequest: StateFlow<ListeningMode?> = _systemMicRequest.asStateFlow()
@@ -92,6 +102,7 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
     ) { ui, listening, speaking ->
         when {
             listening != ListeningMode.NONE -> RobbyMood.LISTENING
+            ui.isTranslating -> RobbyMood.THINKING
             ui.celebrating -> RobbyMood.CELEBRATING
             speaking -> RobbyMood.SPEAKING
             ui.practiceResult != null && ui.practiceResult.stars == 1 -> RobbyMood.ENCOURAGING
@@ -105,6 +116,22 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
 
     private var celebrationJob: Job? = null
     private var badgeBannerJob: Job? = null
+    private var translationJob: Job? = null
+    private var lastEncouragementIdx: Int = -1
+
+    private val dynamicEncouragements = listOf(
+        "शाब्बास! हे वाक्य मोठ्याने ऐक, स्पेलिंग बघ आणि बोलून दाखव!",
+        "खूप छान प्रश्न विचारलास! आता हे इंग्लिशमध्ये ऐक आणि सराव कर!",
+        "वाह मित्रा! हे नवीन इंग्लिश वाक्य नीट ऐक आणि म्हणून दाखव!",
+        "मस्तच! एकेक शब्द टॅप करून स्पेलिंग पण शिकून घे!",
+        "उत्तम प्रयत्न! आता यादव सरांनंतर मोठ्याने बोलून दाखव!"
+    )
+
+    private fun nextDynamicEncouragement(): String {
+        val nextIdx = (lastEncouragementIdx + 1) % dynamicEncouragements.size
+        lastEncouragementIdx = nextIdx
+        return dynamicEncouragements[nextIdx]
+    }
 
     fun selectTab(tab: AppTab) {
         if (tab != AppTab.HOME) {
@@ -121,32 +148,100 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
         val cleaned = rawQuery.trim()
         if (cleaned.isEmpty()) {
             _uiState.update {
-                it.copy(statusMessage = "कृपया मराठीत एखादा शब्द किंवा वाक्य लिहा!")
+                it.copy(statusMessage = "कृपया मराठीत एखादा शब्द किंवा वाक्य बोला किंवा लिहा!")
             }
             return
         }
 
-        val (match, suggested) = OfflineDictionary.findMatch(cleaned)
-        if (match != null) {
-            showPhrase(match, suggestions = suggested, autoSpeak = true)
+        // 1. Check curated 64 school/everyday phrases ONLY for an exact/very close match
+        val queryNorm = cleaned.lowercase()
+            .replace(Regex("[?!.,।/\"'()]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val exactCurated = OfflineDictionary.phrases.firstOrNull { item ->
+            val mrNorm = item.marathi.lowercase()
+                .replace(Regex("[?!.,।/\"'()]+"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            val enNorm = item.english.lowercase()
+                .replace(Regex("[?!.,\"'()]+"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            queryNorm == mrNorm || queryNorm == enNorm
+        }
+
+        if (exactCurated != null) {
+            showPhrase(exactCurated, autoSpeak = true, askedQuery = cleaned)
             _uiState.update {
                 it.copy(marathiInput = "", lastQuery = cleaned, noExactMatch = false, statusMessage = null)
             }
-        } else {
-            val fallbackMsg = "अरे वा, छान प्रश्न! माझ्या शब्दसंग्रहात यासारखी वाक्ये आहेत, खालीलपैकी निवडा."
-            _uiState.update {
-                it.copy(
-                    lastQuery = cleaned,
-                    activePhrase = null,
-                    noExactMatch = true,
-                    suggestions = suggested,
-                    robbyMessage = fallbackMsg,
-                    practiceResult = null,
-                    statusMessage = null
-                )
-            }
-            voiceManager.speakMarathi(fallbackMsg)
+            return
         }
+
+        // 2. Translate ANY Marathi sentence live on-device via free Google ML Kit Translate!
+        translationJob?.cancel()
+        _uiState.update {
+            it.copy(
+                marathiInput = "",
+                lastQuery = cleaned,
+                isTranslating = true,
+                noExactMatch = false,
+                statusMessage = null,
+                robbyMessage = if (offlineTranslator.modelState.value == TranslatorModelState.READY) {
+                    "यादव सर हे वाक्य इंग्रजीत करत आहेत..."
+                } else {
+                    "एक क्षण थांबा! पहिल्या वेळी मोफत ऑफलाईन मराठी-इंग्रजी पॅक डाऊनलोड होत आहे..."
+                }
+            )
+        }
+
+        translationJob = viewModelScope.launch {
+            val result = offlineTranslator.translateToEnglish(cleaned)
+            result.onSuccess { rawEnglish ->
+                val englishSentence = formatSentence(rawEnglish)
+                val pronunciation = EnglishToDevanagari.transliterate(englishSentence)
+                val dynamicPhrase = PhraseItem(
+                    id = "dyn_${cleaned.hashCode().toUInt()}",
+                    marathi = cleaned,
+                    keywords = emptyList(),
+                    english = englishSentence,
+                    devanagariPronunciation = pronunciation,
+                    encouragementMarathi = nextDynamicEncouragement(),
+                    category = PhraseCategory.SCHOOL,
+                    emoji = "✨"
+                )
+                _uiState.update { it.copy(isTranslating = false) }
+                showPhrase(
+                    phrase = dynamicPhrase,
+                    suggestions = OfflineDictionary.quickStarters.take(4),
+                    autoSpeak = true,
+                    askedQuery = cleaned
+                )
+            }.onFailure {
+                // Never substitute a different/wrong sentence for what the student spoke!
+                _uiState.update {
+                    it.copy(
+                        isTranslating = false,
+                        activePhrase = null,
+                        noExactMatch = true,
+                        suggestions = OfflineDictionary.quickStarters.take(4),
+                        robbyMessage = "तुम्ही विचारले: \"$cleaned\"\nया वाक्याचे भाषांतर करण्यासाठी फक्त पहिल्या वेळी इंटरनेट चालू करून वरचा मोफत ऑफलाईन पॅक डाऊनलोड करा. एकदा पॅक डाऊनलोड झाला की कुठलेही वाक्य कायमचे ऑफलाईन भाषांतर होईल!",
+                        practiceResult = null,
+                        statusMessage = null
+                    )
+                }
+                voiceManager.speakMarathi("पहिल्या वेळी मोफत ऑफलाईन पॅक डाऊनलोड करण्यासाठी इंटरनेट चालू करा.")
+            }
+        }
+    }
+
+    private fun formatSentence(text: String): String {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return trimmed
+        val capitalized = trimmed.replaceFirstChar {
+            if (it.isLowerCase()) it.titlecase() else it.toString()
+        }
+        return if (capitalized.last() in listOf('.', '!', '?')) capitalized else "$capitalized."
     }
 
     fun showPhrase(
@@ -154,9 +249,15 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
         suggestions: List<PhraseItem> = OfflineDictionary.phrases
             .filter { it.category == phrase.category && it.id != phrase.id }
             .take(3),
-        autoSpeak: Boolean = true
+        autoSpeak: Boolean = true,
+        askedQuery: String = ""
     ) {
         celebrationJob?.cancel()
+        val displayMsg = if (askedQuery.isNotBlank()) {
+            "तुम्ही विचारले: \"$askedQuery\"\n${phrase.encouragementMarathi}"
+        } else {
+            phrase.encouragementMarathi
+        }
         _uiState.update {
             it.copy(
                 currentTab = AppTab.HOME,
@@ -165,7 +266,7 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
                 noExactMatch = false,
                 practiceResult = null,
                 celebrating = false,
-                robbyMessage = phrase.encouragementMarathi,
+                robbyMessage = displayMsg,
                 statusMessage = null
             )
         }
@@ -187,11 +288,13 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearActivePhrase() {
+        translationJob?.cancel()
         voiceManager.stopSpeaking()
         voiceManager.stopListening()
         _uiState.update {
             it.copy(
                 activePhrase = null,
+                isTranslating = false,
                 practiceResult = null,
                 noExactMatch = false,
                 celebrating = false,
@@ -395,5 +498,6 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         voiceManager.release()
+        offlineTranslator.close()
     }
 }

@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.audio.ListeningMode
+import com.example.audio.TranslatorModelState
 import com.example.data.PhraseItem
 import com.example.data.ProgressSnapshot
 import com.example.data.RobbyMood
@@ -101,6 +102,8 @@ fun HomeScreen(
     mood: RobbyMood,
     listeningMode: ListeningMode,
     audioLevel: Float,
+    translatorModelState: TranslatorModelState,
+    onRetryModelDownload: () -> Unit,
     onMicAskClick: () -> Unit,
     onMarathiInputChange: (String) -> Unit,
     onSubmitQuery: () -> Unit,
@@ -144,16 +147,31 @@ fun HomeScreen(
                         style = MaterialTheme.typography.headlineMedium,
                         color = RobbyTealDark
                     )
+                    val (pillBg, pillFg, pillText) = when (translatorModelState) {
+                        TranslatorModelState.READY -> Triple(LeafGreenSoft, LeafGreen, "✓ कोणतेही वाक्य • ऑफलाईन तयार!")
+                        TranslatorModelState.DOWNLOADING -> Triple(MarigoldSoft, MarigoldDark, "⏳ मोफत ऑफलाईन पॅक डाऊनलोड होत आहे...")
+                        TranslatorModelState.CHECKING -> Triple(RobbyTealSoft, RobbyTealDark, "🔍 तपासत आहे...")
+                        TranslatorModelState.NEEDS_DOWNLOAD -> Triple(MarigoldSoft, MarigoldDark, "⬇ मोफत पॅक डाऊनलोड करा (१ वेळ)")
+                    }
                     Surface(
-                        color = LeafGreenSoft,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.padding(top = 2.dp)
+                        color = pillBg,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .padding(top = 3.dp)
+                            .then(
+                                if (translatorModelState == TranslatorModelState.NEEDS_DOWNLOAD) {
+                                    Modifier.clickable { onRetryModelDownload() }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .testTag("translator_status_pill")
                     ) {
                         Text(
-                            text = "✓ ${stringResource(R.string.offline_badge)}",
+                            text = pillText,
                             style = MaterialTheme.typography.labelMedium,
-                            color = LeafGreen,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            color = pillFg,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                         )
                     }
                 }
