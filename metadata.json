@@ -1,0 +1,6 @@
+{
+  "name": "रॉबी",
+  "description": "रॉबी - माझा इंग्लिश मित्र: इयत्ता २ री ते ४ थी च्या मराठी माध्यमाच्या विद्यार्थ्यांसाठी मोफत, ऑफलाईन इंग्लिश शिकवणारे ॲप.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

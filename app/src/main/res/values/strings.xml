@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">रॉबी</string>
+    <string name="app_full_title">रॉबी - माझा इंग्लिश मित्र</string>
+    <string name="app_subtitle">बोलूया, ऐकूया, हसून शिकूया!</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">रॉबी</string>
+    <string name="nav_dictionary">शब्दसंग्रह</string>
+    <string name="nav_badges">माझे तारे</string>
+
+    <!-- Home / Mascot -->
+    <string name="mic_prompt">दाबा आणि मराठीत विचारा</string>
+    <string name="mic_listening">रॉबी ऐकत आहे... मराठीत बोला!</string>
+    <string name="mic_stop">थांबा</string>
+    <string name="type_fallback_label">मराठीत लिहा</string>
+    <string name="type_fallback_placeholder">उदा. मला पाणी हवे आहे</string>
+    <string name="search_button">शोधा</string>
+    <string name="or_type_marathi">किंवा मराठीत लिहा / निवडा:</string>
+    <string name="ask_examples_title">रॉबीला हे विचारून पहा:</string>
+
+    <!-- Flashcard -->
+    <string name="label_english_sentence">इंग्रजी वाक्य</string>
+    <string name="label_pronunciation">देवनागरी उच्चार</string>
+    <string name="label_spelling_helper">स्पेलिंग शिका (शब्दावर दाबा!)</string>
+    <string name="listen_normal">पुन्हा ऐका</string>
+    <string name="listen_slow">हळू ऐका</string>
+    <string name="practice_button">मी बोलून दाखवतो</string>
+    <string name="practice_stop">थांबा</string>
+    <string name="practice_prompt">आता मोठ्याने इंग्रजीत बोला:</string>
+    <string name="practice_listening">रॉबी तुमचे इंग्रजी ऐकत आहे...</string>
+    <string name="practice_try_again">पुन्हा प्रयत्न करा</string>
+    <string name="practice_heard">तुम्ही म्हणालात:</string>
+    <string name="spell_word_listen">स्पेलिंग ऐका</string>
+    <string name="close">बंद करा</string>
+
+    <!-- Encouragement & Status -->
+    <string name="welcome_msg">नमस्कार मित्रा! मी रॉबी! मला मराठीत विचार, मी तुला इंग्लिश शिकवेन!</string>
+    <string name="no_match_msg">अरे वा, छान प्रश्न आहे! माझ्या शब्दसंग्रहात यासारखी वाक्ये आहेत, खालीलपैकी निवडा.</string>
+    <string name="mic_permission_needed">बोलून शिकण्यासाठी मायक्रोफोनची परवानगी द्या.</string>
+    <string name="grant_permission">परवानगी द्या</string>
+    <string name="mic_not_available">या फोनवर व्हॉइस सेवा उपलब्ध नाही. खाली मराठीत लिहा!</string>
+    <string name="tts_not_ready">आवाज तयार होत आहे, एक क्षण थांबा.</string>
+
+    <!-- Dictionary Categories -->
+    <string name="cat_all">सर्व</string>
+    <string name="cat_school">शाळा</string>
+    <string name="cat_home">घर</string>
+    <string name="cat_friends">मित्र</string>
+    <string name="cat_manners">चांगले वागणे</string>
+    <string name="cat_habits">चांगल्या सवयी</string>
+    <string name="dictionary_search_hint">मराठी किंवा इंग्रजी वाक्य शोधा...</string>
+    <string name="dictionary_empty">वाक्य सापडले नाही. दुसरा शब्द लिहून पहा!</string>
+
+    <!-- Badges & Progress -->
+    <string name="total_stars">एकूण तारे</string>
+    <string name="practiced_phrases">शिकलेली वाक्ये</string>
+    <string name="badges_title">माझे बक्षिसे व बॅज</string>
+    <string name="badges_earned">मिळालेले बॅज</string>
+    <string name="badges_locked">अजून मिळवायचे आहेत</string>
+    <string name="reset_progress">सराव पुन्हा सुरू करा</string>
+    <string name="reset_confirm_title">खात्री आहे का?</string>
+    <string name="reset_confirm_msg">तुमचे सर्व तारे आणि बॅज पुन्हा शून्यावर जातील.</string>
+    <string name="cancel">रद्द करा</string>
+    <string name="confirm">होय, पुन्हा सुरू करा</string>
+    <string name="offline_badge">१००% ऑफलाईन व मोफत</string>
+</resources>
