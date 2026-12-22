@@ -1,13 +1,15 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.audio.EnglishToDevanagari
 import com.example.audio.ListeningMode
-import com.example.audio.OfflineTranslator
 import com.example.audio.RobbyVoiceManager
+import com.example.audio.SmartTranslator
 import com.example.audio.SpeechEvaluator
 import com.example.audio.TranslatorModelState
 import com.example.data.AppTab
@@ -50,9 +52,19 @@ data class RobbyUiState(
 
 class RobbyViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val voiceManager = RobbyVoiceManager(application.applicationContext)
-    private val progressRepo = ProgressRepository(application.applicationContext)
-    private val offlineTranslator = OfflineTranslator()
+    private val appContext = application.applicationContext
+    private val voiceManager = RobbyVoiceManager(appContext)
+    private val progressRepo = ProgressRepository(appContext)
+    private val smartTranslator = SmartTranslator()
+
+    private fun hasInternetConnection(): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
 
     private val _uiState = MutableStateFlow(RobbyUiState())
     val uiState: StateFlow<RobbyUiState> = _uiState.asStateFlow()
@@ -67,11 +79,10 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
     val audioLevel: StateFlow<Float> = voiceManager.audioLevel
     val activeSpellingIndex: StateFlow<Int> = voiceManager.activeSpellingIndex
     val isSpeaking: StateFlow<Boolean> = voiceManager.isSpeaking
-    val translatorModelState: StateFlow<TranslatorModelState> = offlineTranslator.modelState
+    private val _translatorModelState = MutableStateFlow(TranslatorModelState.READY)
+    val translatorModelState: StateFlow<TranslatorModelState> = _translatorModelState.asStateFlow()
 
-    fun retryTranslatorDownload() {
-        offlineTranslator.downloadModel()
-    }
+    fun retryTranslatorDownload() = Unit
 
     private val _systemMicRequest = MutableStateFlow<ListeningMode?>(null)
     val systemMicRequest: StateFlow<ListeningMode?> = _systemMicRequest.asStateFlow()
@@ -163,7 +174,25 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // 2. Translate ANY Marathi sentence live on-device via free Google ML Kit Translate!
+        // 2. Translate ANY Marathi sentence accurately via Firebase AI Logic (Gemini)
+        if (!hasInternetConnection()) {
+            _uiState.update {
+                it.copy(
+                    marathiInput = "",
+                    lastQuery = cleaned,
+                    activePhrase = null,
+                    isTranslating = false,
+                    noExactMatch = true,
+                    suggestions = OfflineDictionary.quickStarters.take(4),
+                    robbyMessage = "तुम्ही विचारले: \"$cleaned\"\nअचूक इंग्रजी भाषांतरासाठी कृपया इंटरनेट चालू करा आणि पुन्हा प्रयत्न करा! (सध्या खालील ६४ तयार वाक्ये ऑफलाईन शिका.)",
+                    practiceResult = null,
+                    statusMessage = null
+                )
+            }
+            voiceManager.speakMarathi("अचूक भाषांतरासाठी कृपया इंटरनेट चालू करा.")
+            return
+        }
+
         translationJob?.cancel()
         _uiState.update {
             it.copy(
@@ -172,25 +201,20 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
                 isTranslating = true,
                 noExactMatch = false,
                 statusMessage = null,
-                robbyMessage = if (offlineTranslator.modelState.value == TranslatorModelState.READY) {
-                    "यादव सर हे वाक्य इंग्रजीत करत आहेत..."
-                } else {
-                    "एक क्षण थांबा! पहिल्या वेळी मोफत ऑफलाईन मराठी-इंग्रजी पॅक डाऊनलोड होत आहे..."
-                }
+                robbyMessage = "यादव सर अचूक इंग्रजी भाषांतर करत आहेत..."
             )
         }
 
         translationJob = viewModelScope.launch {
-            val result = offlineTranslator.translateToEnglish(cleaned)
-            result.onSuccess { rawEnglish ->
-                val englishSentence = formatSentence(rawEnglish)
-                val pronunciation = EnglishToDevanagari.transliterate(englishSentence)
+            val result = smartTranslator.translate(cleaned)
+            result.onSuccess { smart ->
+                val englishSentence = formatSentence(smart.english)
                 val dynamicPhrase = PhraseItem(
                     id = "dyn_${cleaned.hashCode().toUInt()}",
                     marathi = cleaned,
                     keywords = emptyList(),
                     english = englishSentence,
-                    devanagariPronunciation = pronunciation,
+                    devanagariPronunciation = smart.devanagariPronunciation,
                     encouragementMarathi = "",
                     category = PhraseCategory.SCHOOL,
                     emoji = "✨"
@@ -202,20 +226,30 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
                     autoSpeak = true,
                     askedQuery = cleaned
                 )
-            }.onFailure {
-                // Never substitute a different/wrong sentence for what the student spoke!
+            }.onFailure { err ->
+                // Transparent error reporting — never teach kids a wrong/guessed translation!
+                val errText = err.message.orEmpty().lowercase()
+                val friendlyMessage = when {
+                    "app check" in errText || "403" in errText ->
+                        "स्मार्ट AI सेवा तात्पुरती अडली आहे (App Check पडताळणी अपूर्ण). कृपया काही वेळाने पुन्हा प्रयत्न करा."
+                    "quota" in errText || "429" in errText ->
+                        "आत्ता खूप विनंत्या आल्या आहेत. कृपया काही सेकंदांनी पुन्हा प्रयत्न करा!"
+                    "timeout" in errText ->
+                        "इंटरनेट हळू असल्यामुळे वेळ लागला. कृपया पुन्हा प्रयत्न करा!"
+                    else ->
+                        "या वाक्याचे भाषांतर करताना अडचण आली. कृपया पुन्हा बोला किंवा इंटरनेट तपासा!"
+                }
                 _uiState.update {
                     it.copy(
                         isTranslating = false,
                         activePhrase = null,
                         noExactMatch = true,
                         suggestions = OfflineDictionary.quickStarters.take(4),
-                        robbyMessage = "तुम्ही विचारले: \"$cleaned\"\nया वाक्याचे भाषांतर करण्यासाठी फक्त पहिल्या वेळी इंटरनेट चालू करून वरचा मोफत ऑफलाईन पॅक डाऊनलोड करा. एकदा पॅक डाऊनलोड झाला की कुठलेही वाक्य कायमचे ऑफलाईन भाषांतर होईल!",
+                        robbyMessage = "तुम्ही विचारले: \"$cleaned\"\n$friendlyMessage",
                         practiceResult = null,
-                        statusMessage = null
+                        statusMessage = friendlyMessage
                     )
                 }
-                voiceManager.speakMarathi("पहिल्या वेळी मोफत ऑफलाईन पॅक डाऊनलोड करण्यासाठी इंटरनेट चालू करा.")
             }
         }
     }
@@ -483,6 +517,5 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         voiceManager.release()
-        offlineTranslator.close()
     }
 }

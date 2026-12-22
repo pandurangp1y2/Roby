@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.audio.configureAppCheck
 import com.example.data.AppTab
 import com.example.data.BadgeDefinition
 import com.example.ui.components.SpellingDialog
@@ -94,6 +95,7 @@ import com.example.viewmodel.RobbyViewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             RobbyTheme {

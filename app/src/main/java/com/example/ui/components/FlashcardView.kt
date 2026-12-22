@@ -115,7 +115,7 @@ fun FlashcardView(
                 ) {
                     val isDynamic = phrase.id.startsWith("dyn_")
                     Text(
-                        text = if (isDynamic) "✨ तुमचे वाक्य" else "${phrase.category.emoji} ${stringResource(phrase.category.labelRes)}",
+                        text = if (isDynamic) "✨ अचूक भाषांतर" else "${phrase.category.emoji} ${stringResource(phrase.category.labelRes)}",
                         style = MaterialTheme.typography.labelLarge,
                         color = RobbyTealDark,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)

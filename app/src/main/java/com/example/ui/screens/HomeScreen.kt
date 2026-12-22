@@ -147,30 +147,17 @@ fun HomeScreen(
                         style = MaterialTheme.typography.headlineMedium,
                         color = RobbyTealDark
                     )
-                    val (pillBg, pillFg, pillText) = when (translatorModelState) {
-                        TranslatorModelState.READY -> Triple(LeafGreenSoft, LeafGreen, "✓ कोणतेही वाक्य • ऑफलाईन तयार!")
-                        TranslatorModelState.DOWNLOADING -> Triple(MarigoldSoft, MarigoldDark, "⏳ मोफत ऑफलाईन पॅक डाऊनलोड होत आहे...")
-                        TranslatorModelState.CHECKING -> Triple(RobbyTealSoft, RobbyTealDark, "🔍 तपासत आहे...")
-                        TranslatorModelState.NEEDS_DOWNLOAD -> Triple(MarigoldSoft, MarigoldDark, "⬇ मोफत पॅक डाऊनलोड करा (१ वेळ)")
-                    }
                     Surface(
-                        color = pillBg,
+                        color = LeafGreenSoft,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .padding(top = 3.dp)
-                            .then(
-                                if (translatorModelState == TranslatorModelState.NEEDS_DOWNLOAD) {
-                                    Modifier.clickable { onRetryModelDownload() }
-                                } else {
-                                    Modifier
-                                }
-                            )
                             .testTag("translator_status_pill")
                     ) {
                         Text(
-                            text = pillText,
+                            text = "✨ स्मार्ट AI • अचूक भाषांतर तयार!",
                             style = MaterialTheme.typography.labelMedium,
-                            color = pillFg,
+                            color = LeafGreen,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                         )
                     }
