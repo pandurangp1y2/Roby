@@ -62,8 +62,7 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
             ?: return false
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     private val _uiState = MutableStateFlow(RobbyUiState())
@@ -228,16 +227,18 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }.onFailure { err ->
                 // Transparent error reporting — never teach kids a wrong/guessed translation!
-                val errText = err.message.orEmpty().lowercase()
+                val rawErr = err.message.orEmpty().trim()
+                val errText = rawErr.lowercase()
+                val shortCode = rawErr.take(90).ifBlank { err.javaClass.simpleName }
                 val friendlyMessage = when {
-                    "app check" in errText || "403" in errText ->
-                        "स्मार्ट AI सेवा तात्पुरती अडली आहे (App Check पडताळणी अपूर्ण). कृपया काही वेळाने पुन्हा प्रयत्न करा."
+                    "app check" in errText || "403" in errText || "attestation" in errText ->
+                        "स्मार्ट AI सुरक्षा पडताळणी अपूर्ण आहे (कोड: $shortCode)."
                     "quota" in errText || "429" in errText ->
                         "आत्ता खूप विनंत्या आल्या आहेत. कृपया काही सेकंदांनी पुन्हा प्रयत्न करा!"
                     "timeout" in errText ->
                         "इंटरनेट हळू असल्यामुळे वेळ लागला. कृपया पुन्हा प्रयत्न करा!"
                     else ->
-                        "या वाक्याचे भाषांतर करताना अडचण आली. कृपया पुन्हा बोला किंवा इंटरनेट तपासा!"
+                        "भाषांतर करताना अडचण आली ($shortCode). कृपया पुन्हा बोला!"
                 }
                 _uiState.update {
                     it.copy(

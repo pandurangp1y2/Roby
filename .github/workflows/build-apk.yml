@@ -91,47 +91,77 @@ jobs:
             cp .env.example .env
           fi
 
-      - name: Build Debug APK
+      - name: Verify Firebase config files
         shell: bash
         run: |
+          if [ -f app/google-services.json ]; then
+            echo "::notice::app/google-services.json found"
+          else
+            echo "::warning::app/google-services.json is missing!"
+          fi
+          if [ -f app/src/main/res/values/firebase_applet_config.xml ]; then
+            echo "::notice::firebase_applet_config.xml (reCAPTCHA site key) found"
+          else
+            echo "::warning::firebase_applet_config.xml is missing!"
+          fi
+
+      - name: Prepare Release Keystore (same signing key for seamless updates)
+        shell: bash
+        run: |
+          cp debug.keystore release-upload.jks
+          keytool -changealias -noprompt \
+            -keystore release-upload.jks \
+            -storepass android \
+            -alias androiddebugkey \
+            -destalias upload \
+            -keypass android || true
+          keytool -list -keystore release-upload.jks -storepass android | grep -i "upload" || true
+
+      - name: Build Release APK (activates real reCAPTCHA App Check for Smart AI)
+        shell: bash
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/release-upload.jks
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
+        run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace -Pandroid.builder.sdkDownload=true || (
-            echo "Retrying Gradle build after transient network issue..."
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace -Pandroid.builder.sdkDownload=true || (
+            echo "Retrying Gradle release build after transient network issue..."
             sleep 5
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace -Pandroid.builder.sdkDownload=true
+            ./gradlew :app:assembleRelease --no-daemon --stacktrace -Pandroid.builder.sdkDownload=true
           )
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Robby-Marathi-English.apk
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/Robby-Marathi-English.apk
 
       - name: Upload APK as Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Robby-Marathi-English-APK
-          path: app/build/outputs/apk/debug/Robby-Marathi-English.apk
+          path: app/build/outputs/apk/release/Robby-Marathi-English.apk
           retention-days: 90
 
       - name: Publish Direct APK Download Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: robby-latest
-          name: "रॉबी - यादव सर (माझा इंग्लिश मित्र) v3.0"
-          body: "मोठा अपडेट! आता कोणतेही मराठी वाक्य (उदा. चार्जिंग फुल झाली आहे, उंदीर सापडला नाही) अचूक संदर्भासह स्मार्ट AI ने इंग्रजीत भाषांतर होते आणि देवनागरी उच्चारही एकदम अचूक मिळतो!\n\nपर्यायी वेगवान लिंक (जर वरील डाऊनलोड अडकला तर):\nhttps://raw.githubusercontent.com/pandurangp1y2/Roby/download/Robby-Marathi-English.apk"
-          files: app/build/outputs/apk/debug/Robby-Marathi-English.apk
+          name: "रॉबी - यादव सर (माझा इंग्लिश मित्र) v3.1"
+          body: "महत्त्वाचा फिक्स! आता रिलीज आवृत्तीमध्ये खरा Google App Check (reCAPTCHA) सुरू केल्यामुळे ऑनलाइन स्मार्ट AI भाषांतर थेट तुमच्या फोनवर अचूक काम करेल!\n\nपर्यायी वेगवान लिंक (जर वरील डाऊनलोड अडकला तर):\nhttps://raw.githubusercontent.com/pandurangp1y2/Roby/download/Robby-Marathi-English.apk"
+          files: app/build/outputs/apk/release/Robby-Marathi-English.apk
           make_latest: true
 
       - name: Publish Backup Fast Download Link (download branch)
         continue-on-error: true
         shell: bash
         run: |
-          SIZE=$(du -h app/build/outputs/apk/debug/Robby-Marathi-English.apk | cut -f1)
+          SIZE=$(du -h app/build/outputs/apk/release/Robby-Marathi-English.apk | cut -f1)
           echo "::notice::APK size: $SIZE"
           rm -rf /tmp/apk-dl
           mkdir -p /tmp/apk-dl
-          cp app/build/outputs/apk/debug/Robby-Marathi-English.apk /tmp/apk-dl/Robby-Marathi-English.apk
+          cp app/build/outputs/apk/release/Robby-Marathi-English.apk /tmp/apk-dl/Robby-Marathi-English.apk
           cd /tmp/apk-dl
           git init -b download
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Robby-Marathi-English.apk
-          git commit -m "Publish Robby-Marathi-English.apk v3.0 ($SIZE)"
+          git commit -m "Publish Robby-Marathi-English.apk v3.1 ($SIZE)"
           git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" download
           echo "::notice::Backup direct download URL: https://raw.githubusercontent.com/${{ github.repository }}/download/Robby-Marathi-English.apk"
