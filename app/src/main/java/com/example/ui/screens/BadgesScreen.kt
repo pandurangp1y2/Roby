@@ -77,7 +77,7 @@ fun BadgesScreen(
 ) {
     var showResetDialog by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
-    val maxStars = OfflineDictionary.phrases.size * 3
+    val customPracticedCount = progress.phraseStars.keys.count { it.startsWith("dyn_") }
     val earnedBadges = BadgesCatalog.allBadges.filter { it.id in progress.unlockedBadgeIds }
     val lockedBadges = BadgesCatalog.allBadges.filter { it.id !in progress.unlockedBadgeIds }
 
@@ -129,7 +129,7 @@ fun BadgesScreen(
                             )
                             StatPill(
                                 emoji = "🎯",
-                                value = "${progress.practicedPhraseCount}/${OfflineDictionary.phrases.size}",
+                                value = "${progress.practicedPhraseCount}",
                                 label = stringResource(R.string.practiced_phrases)
                             )
                             StatPill(
@@ -139,24 +139,24 @@ fun BadgesScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
-                        val ratio = if (maxStars > 0) progress.totalStars.toFloat() / maxStars.toFloat() else 0f
-                        LinearProgressIndicator(
-                            progress = { ratio.coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(12.dp)
-                                .clip(RoundedCornerShape(8.dp)),
-                            color = Marigold,
-                            trackColor = CardWhite.copy(alpha = 0.28f)
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "तुमच्याकडे ${progress.totalStars} / $maxStars तारे आहेत!",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MarigoldLight
-                        )
+                        Surface(
+                            color = CardWhite.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                text = if (customPracticedCount > 0) {
+                                    "✨ अमर्यादित वाक्ये शिका! (नवीन विचारलेली: $customPracticedCount)"
+                                } else {
+                                    "✨ वाक्यांना कोणतीही मर्यादा नाही — कितीही वाक्ये शिका!"
+                                },
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MarigoldLight,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -221,11 +221,17 @@ fun BadgesScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "📚 विषयानुसार प्रगती",
+                        text = "📚 तयार उदाहरणे (सराव प्रगती)",
                         style = MaterialTheme.typography.titleMedium,
                         color = RobbyTealDark
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "हे फक्त सरावासाठी तयार उदाहरणे आहेत — मुख्य पानावर अमर्यादित नवीन वाक्ये शिका!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkMedium
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
                     PhraseCategory.entries.forEach { cat ->
                         val itemsInCat = OfflineDictionary.phrases.filter { it.category == cat }
                         val done = itemsInCat.count { (progress.phraseStars[it.id] ?: 0) > 0 }

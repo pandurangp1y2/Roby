@@ -94,7 +94,7 @@ fun DictionaryScreen(
                     color = RobbyTealDark
                 )
                 Text(
-                    text = "एकूण ${OfflineDictionary.phrases.size} दैनंदिन वाक्ये • ऑफलाईन",
+                    text = "${OfflineDictionary.phrases.size} तयार उदाहरणे • मुख्य पानावर अमर्यादित वाक्ये विचारा!",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMedium
                 )

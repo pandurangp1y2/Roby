@@ -113,8 +113,9 @@ fun FlashcardView(
                     color = RobbyTealSoft,
                     shape = RoundedCornerShape(16.dp)
                 ) {
+                    val isDynamic = phrase.id.startsWith("dyn_")
                     Text(
-                        text = "${phrase.category.emoji} ${stringResource(phrase.category.labelRes)}",
+                        text = if (isDynamic) "✨ तुमचे वाक्य" else "${phrase.category.emoji} ${stringResource(phrase.category.labelRes)}",
                         style = MaterialTheme.typography.labelLarge,
                         color = RobbyTealDark,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -222,23 +223,6 @@ fun FlashcardView(
                         }
                     }
                 }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Marathi encouragement ribbon
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = LeafGreenSoft,
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Text(
-                    text = "💚 ${phrase.encouragementMarathi}",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = LeafGreen,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))

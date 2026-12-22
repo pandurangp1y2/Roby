@@ -117,21 +117,6 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
     private var celebrationJob: Job? = null
     private var badgeBannerJob: Job? = null
     private var translationJob: Job? = null
-    private var lastEncouragementIdx: Int = -1
-
-    private val dynamicEncouragements = listOf(
-        "शाब्बास! हे वाक्य मोठ्याने ऐक, स्पेलिंग बघ आणि बोलून दाखव!",
-        "खूप छान प्रश्न विचारलास! आता हे इंग्लिशमध्ये ऐक आणि सराव कर!",
-        "वाह मित्रा! हे नवीन इंग्लिश वाक्य नीट ऐक आणि म्हणून दाखव!",
-        "मस्तच! एकेक शब्द टॅप करून स्पेलिंग पण शिकून घे!",
-        "उत्तम प्रयत्न! आता यादव सरांनंतर मोठ्याने बोलून दाखव!"
-    )
-
-    private fun nextDynamicEncouragement(): String {
-        val nextIdx = (lastEncouragementIdx + 1) % dynamicEncouragements.size
-        lastEncouragementIdx = nextIdx
-        return dynamicEncouragements[nextIdx]
-    }
 
     fun selectTab(tab: AppTab) {
         if (tab != AppTab.HOME) {
@@ -206,7 +191,7 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
                     keywords = emptyList(),
                     english = englishSentence,
                     devanagariPronunciation = pronunciation,
-                    encouragementMarathi = nextDynamicEncouragement(),
+                    encouragementMarathi = "",
                     category = PhraseCategory.SCHOOL,
                     emoji = "✨"
                 )
@@ -254,9 +239,9 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         celebrationJob?.cancel()
         val displayMsg = if (askedQuery.isNotBlank()) {
-            "तुम्ही विचारले: \"$askedQuery\"\n${phrase.encouragementMarathi}"
+            "तुम्ही विचारले: \"$askedQuery\"\nइंग्रजी उच्चार ऐका आणि खालील माईक दाबून बोलून दाखवा!"
         } else {
-            phrase.encouragementMarathi
+            "इंग्रजी उच्चार ऐका आणि खालील माईक दाबून बोलून दाखवा!"
         }
         _uiState.update {
             it.copy(
@@ -271,9 +256,9 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         if (autoSpeak) {
-            voiceManager.speakIntroAndEnglish(
-                marathiIntro = phrase.encouragementMarathi,
-                englishSentence = phrase.english
+            voiceManager.speakEnglish(
+                englishSentence = phrase.english,
+                slow = false
             )
         }
     }
