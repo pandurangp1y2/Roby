@@ -232,8 +232,10 @@ fun HomeScreen(
                 )
             }
 
-            // Transient status message banner
-            AnimatedVisibility(visible = uiState.statusMessage != null) {
+            // Transient status message banner (only show when different from Robby's bubble)
+            AnimatedVisibility(
+                visible = uiState.statusMessage != null && uiState.statusMessage != uiState.robbyMessage
+            ) {
                 if (uiState.statusMessage != null) {
                     Surface(
                         color = MarigoldSoft,
@@ -506,7 +508,7 @@ private fun BigAskMicButton(
                     text = if (isListening) {
                         stringResource(R.string.mic_listening)
                     } else {
-                        "मराठीत बोल → रॉबी इंग्रजीत शिकवेल!"
+                        "मराठीत बोल → यादव सर इंग्रजीत शिकवतील!"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (isListening) CardWhite.copy(alpha = 0.92f) else MarigoldLight

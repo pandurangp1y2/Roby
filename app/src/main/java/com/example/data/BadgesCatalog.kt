@@ -72,8 +72,8 @@ object BadgesCatalog {
         ),
         BadgeDefinition(
             id = "robby_best_friend",
-            titleMarathi = "रॉबीचा बेस्ट फ्रेंड",
-            descriptionMarathi = "एकूण ३० तारे मिळवून रॉबीला खुश केले!",
+            titleMarathi = "यादव सरांचा बेस्ट फ्रेंड",
+            descriptionMarathi = "एकूण ३० तारे मिळवून यादव सरांना खुश केले!",
             emoji = "🤖",
             requirementMarathi = "३० तारे मिळवा",
             isUnlocked = { it.totalStars >= 30 }

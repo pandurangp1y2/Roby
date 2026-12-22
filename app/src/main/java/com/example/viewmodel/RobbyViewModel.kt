@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.ListeningMode
@@ -33,7 +34,7 @@ data class RobbyUiState(
     val lastQuery: String = "",
     val suggestions: List<PhraseItem> = OfflineDictionary.quickStarters,
     val noExactMatch: Boolean = false,
-    val robbyMessage: String = "नमस्कार मित्रा! मी रॉबी! मला मराठीत विचार, मी तुला इंग्लिश शिकवेन!",
+    val robbyMessage: String = "नमस्कार मित्रा! मी यादव सर! मला मराठीत विचार, मी तुला इंग्लिश शिकवेन!",
     val practiceResult: PracticeResult? = null,
     val spellingWord: String? = null,
     val selectedCategory: PhraseCategory? = null,
@@ -61,6 +62,28 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
     val audioLevel: StateFlow<Float> = voiceManager.audioLevel
     val activeSpellingIndex: StateFlow<Int> = voiceManager.activeSpellingIndex
     val isSpeaking: StateFlow<Boolean> = voiceManager.isSpeaking
+
+    private val _systemMicRequest = MutableStateFlow<ListeningMode?>(null)
+    val systemMicRequest: StateFlow<ListeningMode?> = _systemMicRequest.asStateFlow()
+
+    fun buildSystemVoiceIntent(mode: ListeningMode): Intent = voiceManager.buildRecognizeIntent(mode)
+
+    fun consumeSystemMicRequest() {
+        _systemMicRequest.value = null
+    }
+
+    fun handleSystemMicResults(mode: ListeningMode, matches: List<String>) {
+        when (mode) {
+            ListeningMode.ASK_MARATHI -> handleAskMarathiResults(matches)
+            ListeningMode.PRACTICE_ENGLISH -> handlePracticeEnglishResults(matches)
+            ListeningMode.NONE -> Unit
+        }
+    }
+
+    fun reportSystemMicUnavailable() {
+        val msg = "या फोनवर व्हॉइस सेवा उपलब्ध नाही. खाली मराठीत लिहा!"
+        _uiState.update { it.copy(robbyMessage = msg, statusMessage = msg) }
+    }
 
     val robbyMood: StateFlow<RobbyMood> = combine(
         _uiState,
@@ -222,24 +245,14 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
         }
         _uiState.update {
             it.copy(
-                robbyMessage = "रॉबी ऐकत आहे... मराठीत बोला!",
+                robbyMessage = "यादव सर ऐकत आहेत... मराठीत बोला!",
                 statusMessage = null,
                 celebrating = false
             )
         }
         voiceManager.startListening(
             mode = ListeningMode.ASK_MARATHI,
-            onResults = { matches ->
-                val best = matches.firstOrNull().orEmpty()
-                if (best.isNotBlank()) {
-                    _uiState.update { it.copy(marathiInput = best) }
-                    submitMarathiQuery(best)
-                } else {
-                    _uiState.update {
-                        it.copy(statusMessage = "काही ऐकू आले नाही. पुन्हा बोला किंवा खाली लिहा!")
-                    }
-                }
-            },
+            onResults = { matches -> handleAskMarathiResults(matches) },
             onError = { err ->
                 _uiState.update {
                     it.copy(
@@ -247,8 +260,22 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
                         statusMessage = err
                     )
                 }
+            },
+            onFallbackToSystemDialog = { mode ->
+                _systemMicRequest.value = mode
             }
         )
+    }
+
+    private fun handleAskMarathiResults(matches: List<String>) {
+        val best = matches.firstOrNull().orEmpty()
+        if (best.isNotBlank()) {
+            _uiState.update { it.copy(marathiInput = best) }
+            submitMarathiQuery(best)
+        } else {
+            val msg = "काही ऐकू आले नाही. पुन्हा बोला किंवा खाली लिहा!"
+            _uiState.update { it.copy(robbyMessage = msg, statusMessage = msg) }
+        }
     }
 
     fun togglePracticeEnglishMic() {
@@ -266,37 +293,7 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
         }
         voiceManager.startListening(
             mode = ListeningMode.PRACTICE_ENGLISH,
-            onResults = { matches ->
-                val eval = SpeechEvaluator.evaluate(
-                    phraseId = phrase.id,
-                    expectedSentence = phrase.english,
-                    heardAlternatives = matches
-                )
-                viewModelScope.launch {
-                    val (isNewBest, newBadges) = progressRepo.recordPracticeAttempt(
-                        phraseId = phrase.id,
-                        starsEarned = eval.stars
-                    )
-                    val fullResult = eval.copy(
-                        isNewBest = isNewBest,
-                        newlyUnlockedBadges = newBadges
-                    )
-                    _uiState.update {
-                        it.copy(
-                            practiceResult = fullResult,
-                            robbyMessage = fullResult.feedbackMarathi,
-                            celebrating = fullResult.stars >= 2
-                        )
-                    }
-                    voiceManager.speakMarathi(fullResult.feedbackMarathi)
-                    if (newBadges.isNotEmpty()) {
-                        showBadgeBanner(newBadges.first())
-                    }
-                    if (fullResult.stars >= 2) {
-                        triggerCelebrationWindow()
-                    }
-                }
-            },
+            onResults = { matches -> handlePracticeEnglishResults(matches) },
             onError = { err ->
                 _uiState.update {
                     it.copy(
@@ -304,8 +301,44 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
                         robbyMessage = err
                     )
                 }
+            },
+            onFallbackToSystemDialog = { mode ->
+                _systemMicRequest.value = mode
             }
         )
+    }
+
+    private fun handlePracticeEnglishResults(matches: List<String>) {
+        val phrase = _uiState.value.activePhrase ?: return
+        val eval = SpeechEvaluator.evaluate(
+            phraseId = phrase.id,
+            expectedSentence = phrase.english,
+            heardAlternatives = matches
+        )
+        viewModelScope.launch {
+            val (isNewBest, newBadges) = progressRepo.recordPracticeAttempt(
+                phraseId = phrase.id,
+                starsEarned = eval.stars
+            )
+            val fullResult = eval.copy(
+                isNewBest = isNewBest,
+                newlyUnlockedBadges = newBadges
+            )
+            _uiState.update {
+                it.copy(
+                    practiceResult = fullResult,
+                    robbyMessage = fullResult.feedbackMarathi,
+                    celebrating = fullResult.stars >= 2
+                )
+            }
+            voiceManager.speakMarathi(fullResult.feedbackMarathi)
+            if (newBadges.isNotEmpty()) {
+                showBadgeBanner(newBadges.first())
+            }
+            if (fullResult.stars >= 2) {
+                triggerCelebrationWindow()
+            }
+        }
     }
 
     fun reportMicPermissionDenied() {

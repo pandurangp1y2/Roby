@@ -254,7 +254,7 @@ object OfflineDictionary {
             keywords = listOf("मित्र", "दोस्त", "बेस्ट फ्रेंड", "मैत्रीण", "चांगला", "खास"),
             english = "You are my best friend.",
             devanagariPronunciation = "यू आर माय बेस्ट फ्रेंड.",
-            encouragementMarathi = "किती सुंदर वाक्य! रॉबीही तुझा बेस्ट फ्रेंड आहे!",
+            encouragementMarathi = "किती सुंदर वाक्य! यादव सरही तुझे बेस्ट फ्रेंड आहेत!",
             category = PhraseCategory.FRIENDS,
             emoji = "💛"
         ),

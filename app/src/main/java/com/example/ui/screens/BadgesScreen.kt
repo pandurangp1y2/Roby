@@ -186,7 +186,7 @@ fun BadgesScreen(
                         Text(text = "🌟", fontSize = 36.sp)
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "रॉबी सोबत पहिले वाक्य बोलून तुमचा पहिला बॅज जिंका!",
+                            text = "यादव सरांसोबत पहिले वाक्य बोलून तुमचा पहिला बॅज जिंका!",
                             style = MaterialTheme.typography.titleMedium,
                             color = InkDark,
                             textAlign = TextAlign.Center

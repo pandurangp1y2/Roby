@@ -1,8 +1,10 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -53,6 +55,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -116,8 +119,36 @@ private fun RobbyAppRoot(
     val listeningMode by viewModel.listeningMode.collectAsStateWithLifecycle()
     val audioLevel by viewModel.audioLevel.collectAsStateWithLifecycle()
     val activeSpellingIndex by viewModel.activeSpellingIndex.collectAsStateWithLifecycle()
+    val systemMicRequest by viewModel.systemMicRequest.collectAsStateWithLifecycle()
 
     var pendingMicAction by remember { mutableStateOf<PendingMicAction?>(null) }
+    var activeSystemMicMode by remember { mutableStateOf(com.example.audio.ListeningMode.NONE) }
+
+    val systemVoiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val mode = activeSystemMicMode
+        activeSystemMicMode = com.example.audio.ListeningMode.NONE
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.filter { it.isNotBlank() }
+                ?: emptyList()
+            viewModel.handleSystemMicResults(mode, matches)
+        }
+    }
+
+    LaunchedEffect(systemMicRequest) {
+        val mode = systemMicRequest ?: return@LaunchedEffect
+        viewModel.consumeSystemMicRequest()
+        activeSystemMicMode = mode
+        runCatching {
+            systemVoiceLauncher.launch(viewModel.buildSystemVoiceIntent(mode))
+        }.onFailure {
+            activeSystemMicMode = com.example.audio.ListeningMode.NONE
+            viewModel.reportSystemMicUnavailable()
+        }
+    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()

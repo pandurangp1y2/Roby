@@ -26,9 +26,10 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
     private var speechRecognizer: SpeechRecognizer? = null
     private val utteranceCounter = AtomicInteger(0)
 
-    private var marathiLocale: Locale = Locale("mr", "IN")
-    private var englishLocale: Locale = Locale("en", "IN")
+    private var marathiLocale: Locale = Locale.forLanguageTag("mr-IN")
+    private var englishLocale: Locale = Locale.forLanguageTag("en-IN")
     private var activeUtteranceCount = 0
+    private var listenStartTimeMs = 0L
 
     private val _ttsReady = MutableStateFlow(false)
     val ttsReady: StateFlow<Boolean> = _ttsReady.asStateFlow()
@@ -61,17 +62,15 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         }
         val engine = tts ?: return
 
-        // Choose Marathi voice with graceful fallback to Hindi / default if mr-IN pack is absent
-        val mr = Locale("mr", "IN")
-        val hi = Locale("hi", "IN")
+        val mr = Locale.forLanguageTag("mr-IN")
+        val hi = Locale.forLanguageTag("hi-IN")
         marathiLocale = when {
             isLocaleUsable(engine, mr) -> mr
             isLocaleUsable(engine, hi) -> hi
             else -> Locale.getDefault()
         }
 
-        // Choose Indian English voice with graceful fallback to US/UK
-        val enIn = Locale("en", "IN")
+        val enIn = Locale.forLanguageTag("en-IN")
         val enGb = Locale.UK
         englishLocale = when {
             isLocaleUsable(engine, enIn) -> enIn
@@ -118,9 +117,6 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         return result >= TextToSpeech.LANG_AVAILABLE
     }
 
-    /**
-     * Speaks encouraging Marathi intro (mr-IN), then the English sentence (en-IN, rate 0.8f).
-     */
     fun speakIntroAndEnglish(marathiIntro: String, englishSentence: String) {
         val engine = tts ?: return
         if (!_ttsReady.value) return
@@ -128,7 +124,7 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
 
         engine.language = marathiLocale
         engine.setSpeechRate(0.92f)
-        engine.setPitch(1.06f)
+        engine.setPitch(1.04f)
         val id1 = "mr_${utteranceCounter.incrementAndGet()}"
         engine.speak(marathiIntro, TextToSpeech.QUEUE_FLUSH, null, id1)
         engine.playSilentUtterance(280L, TextToSpeech.QUEUE_ADD, "sil_${utteranceCounter.incrementAndGet()}")
@@ -140,9 +136,6 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         engine.speak(englishSentence, TextToSpeech.QUEUE_ADD, null, id2)
     }
 
-    /**
-     * Speaks only the English sentence at normal (0.8f) or slow (0.55f) speed.
-     */
     fun speakEnglish(englishSentence: String, slow: Boolean = false) {
         val engine = tts ?: return
         if (!_ttsReady.value) return
@@ -155,9 +148,6 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         engine.speak(englishSentence, TextToSpeech.QUEUE_FLUSH, null, id)
     }
 
-    /**
-     * Speaks a short Marathi encouragement or greeting.
-     */
     fun speakMarathi(text: String) {
         val engine = tts ?: return
         if (!_ttsReady.value) return
@@ -165,14 +155,11 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
 
         engine.language = marathiLocale
         engine.setSpeechRate(0.92f)
-        engine.setPitch(1.06f)
+        engine.setPitch(1.04f)
         val id = "mr_${utteranceCounter.incrementAndGet()}"
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
     }
 
-    /**
-     * Speaks a single letter clearly.
-     */
     fun speakLetter(letter: Char) {
         val engine = tts ?: return
         if (!_ttsReady.value) return
@@ -180,14 +167,11 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
 
         engine.language = englishLocale
         engine.setSpeechRate(0.75f)
-        engine.setPitch(1.06f)
+        engine.setPitch(1.05f)
         val id = "letter_${utteranceCounter.incrementAndGet()}"
         engine.speak(letter.uppercaseChar().toString(), TextToSpeech.QUEUE_FLUSH, null, id)
     }
 
-    /**
-     * Spells a word letter-by-letter with visual index updates, then speaks the full word.
-     */
     fun spellWordAloud(word: String) {
         val engine = tts ?: return
         if (!_ttsReady.value) return
@@ -224,16 +208,48 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         }.getOrDefault(false)
     }
 
+    /**
+     * Shared RecognizerIntent builder — avoids strict EXTRA_PREFER_OFFLINE which fails instantly
+     * on phones without downloaded mr-IN offline voice packs, and sets generous silence timeouts
+     * so 2nd–4th grade kids have plenty of time to speak.
+     */
+    fun buildRecognizeIntent(mode: ListeningMode): Intent {
+        val lang = when (mode) {
+            ListeningMode.ASK_MARATHI -> "mr-IN"
+            ListeningMode.PRACTICE_ENGLISH -> "en-IN"
+            ListeningMode.NONE -> "mr-IN"
+        }
+        return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
+            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 5000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+            putExtra(
+                RecognizerIntent.EXTRA_PROMPT,
+                if (mode == ListeningMode.ASK_MARATHI) {
+                    "यादव सरांना मराठीत विचारा..."
+                } else {
+                    "आता मोठ्याने इंग्रजीत बोला..."
+                }
+            )
+        }
+    }
+
     fun startListening(
         mode: ListeningMode,
         onResults: (List<String>) -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        onFallbackToSystemDialog: (ListeningMode) -> Unit
     ) {
         stopSpeaking()
         stopListening()
 
         if (!isSpeechRecognitionAvailable()) {
-            onError("या फोनवर व्हॉइस सेवा उपलब्ध नाही. खाली मराठीत लिहा!")
+            onFallbackToSystemDialog(mode)
             return
         }
 
@@ -241,16 +257,25 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         activeErrorCallback = onError
         _listeningMode.value = mode
         _audioLevel.value = 0.1f
+        listenStartTimeMs = System.currentTimeMillis()
 
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+        val recognizer = runCatching {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        }.getOrElse {
+            _listeningMode.value = ListeningMode.NONE
+            _audioLevel.value = 0f
+            onFallbackToSystemDialog(mode)
+            return
+        }
+
         speechRecognizer = recognizer
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
-                _audioLevel.value = 0.15f
+                _audioLevel.value = 0.18f
             }
 
             override fun onBeginningOfSpeech() {
-                _audioLevel.value = 0.45f
+                _audioLevel.value = 0.48f
             }
 
             override fun onRmsChanged(rmsdB: Float) {
@@ -265,22 +290,46 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
             }
 
             override fun onError(error: Int) {
+                val elapsed = System.currentTimeMillis() - listenStartTimeMs
+                val immediateSystemIssue = elapsed < 1800L && (
+                    error == SpeechRecognizer.ERROR_CLIENT ||
+                        error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                        error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                        error == SpeechRecognizer.ERROR_SERVER ||
+                        error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
+                        error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                        error == SpeechRecognizer.ERROR_AUDIO ||
+                        error == SpeechRecognizer.ERROR_NO_MATCH ||
+                        error == SpeechRecognizer.ERROR_NETWORK ||
+                        error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT
+                    )
+
+                _listeningMode.value = ListeningMode.NONE
+                _audioLevel.value = 0f
+                val errCb = activeErrorCallback
+                activeErrorCallback = null
+                activeResultCallback = null
+
+                if (immediateSystemIssue) {
+                    // Seamlessly open Android's native Google Voice popup which works reliably
+                    // on Oppo/Realme/Vivo/Xiaomi devices when headless recognition quits early!
+                    onFallbackToSystemDialog(mode)
+                    return
+                }
+
                 val msg = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH,
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "काही ऐकू आले नाही. पुन्हा मोठ्याने बोला!"
                     SpeechRecognizer.ERROR_AUDIO -> "मायक्रोफोन अडचण. पुन्हा प्रयत्न करा."
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "मायक्रोफोनची परवानगी द्या."
+                    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                    SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "या फोनवर मराठी आवाज पॅक उपलब्ध नाही. खाली लिहा!"
                     SpeechRecognizer.ERROR_NETWORK,
-                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "ऑफलाईन व्हॉइस पॅक नाही. खाली मराठीत लिहा!"
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "आवाज सेवेसाठी इंटरनेट तपासा किंवा खाली मराठीत लिहा!"
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "एक क्षण थांबा आणि पुन्हा दाबा."
                     else -> "आवाज ओळखता आला नाही. पुन्हा प्रयत्न करा!"
                 }
-                _listeningMode.value = ListeningMode.NONE
-                _audioLevel.value = 0f
-                val cb = activeErrorCallback
-                activeErrorCallback = null
-                activeResultCallback = null
-                cb?.invoke(msg)
+                errCb?.invoke(msg)
             }
 
             override fun onResults(results: Bundle?) {
@@ -300,30 +349,12 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
 
-        val lang = when (mode) {
-            ListeningMode.ASK_MARATHI -> "mr-IN"
-            ListeningMode.PRACTICE_ENGLISH -> "en-IN"
-            ListeningMode.NONE -> "mr-IN"
-        }
-
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            putExtra(
-                RecognizerIntent.EXTRA_PROMPT,
-                if (mode == ListeningMode.ASK_MARATHI) "मराठीत बोला..." else "इंग्रजीत बोला..."
-            )
-        }
-
         runCatching {
-            recognizer.startListening(intent)
+            recognizer.startListening(buildRecognizeIntent(mode))
         }.onFailure {
             _listeningMode.value = ListeningMode.NONE
             _audioLevel.value = 0f
-            onError("मायक्रोफोन सुरू करता आला नाही. खाली मराठीत लिहा!")
+            onFallbackToSystemDialog(mode)
         }
     }
 

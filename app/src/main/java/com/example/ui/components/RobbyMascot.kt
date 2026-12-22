@@ -139,12 +139,12 @@ fun RobbyMascot(
     }
 
     val description = when (mood) {
-        RobbyMood.IDLE -> "रॉबी हसत आहे"
-        RobbyMood.LISTENING -> "रॉबी लक्ष देऊन ऐकत आहे"
-        RobbyMood.SPEAKING -> "रॉबी बोलून दाखवत आहे"
-        RobbyMood.THINKING -> "रॉबी विचार करत आहे"
-        RobbyMood.CELEBRATING -> "रॉबी आनंदाने उड्या मारत आहे"
-        RobbyMood.ENCOURAGING -> "रॉबी तुम्हाला शाब्बासकी देत आहे"
+        RobbyMood.IDLE -> "यादव सर हसत आहेत"
+        RobbyMood.LISTENING -> "यादव सर लक्ष देऊन ऐकत आहेत"
+        RobbyMood.SPEAKING -> "यादव सर बोलून दाखवत आहेत"
+        RobbyMood.THINKING -> "यादव सर विचार करत आहेत"
+        RobbyMood.CELEBRATING -> "यादव सर आनंदाने उड्या मारत आहेत"
+        RobbyMood.ENCOURAGING -> "यादव सर तुम्हाला शाब्बासकी देत आहेत"
     }
 
     Box(

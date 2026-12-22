@@ -79,7 +79,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: robby-latest
-          name: "रॉबी - माझा इंग्लिश मित्र (APK)"
-          body: "इयत्ता २ री ते ४ थी च्या विद्यार्थ्यांसाठी १००% मोफत व ऑफलाईन ॲप. खालील Robby-Marathi-English.apk फाईल डाऊनलोड करून इन्स्टॉल करा किंवा Google Drive वर अपलोड करा."
+          name: "रॉबी - यादव सर (माझा इंग्लिश मित्र) v1.1"
+          body: "इयत्ता २ री ते ४ थी च्या विद्यार्थ्यांसाठी १००% मोफत व ऑफलाईन ॲप (आवाज ओळख सुधारणा + यादव सर!). खालील Robby-Marathi-English.apk फाईल डाऊनलोड करून इन्स्टॉल करा किंवा Google Drive वर अपलोड करा."
           files: app/build/outputs/apk/debug/Robby-Marathi-English.apk
           make_latest: true

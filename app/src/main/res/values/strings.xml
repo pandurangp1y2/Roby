@@ -1,23 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">रॉबी</string>
-    <string name="app_full_title">रॉबी - माझा इंग्लिश मित्र</string>
+    <string name="app_full_title">यादव सर - माझा इंग्लिश मित्र</string>
     <string name="app_subtitle">बोलूया, ऐकूया, हसून शिकूया!</string>
 
     <!-- Navigation -->
-    <string name="nav_home">रॉबी</string>
+    <string name="nav_home">यादव सर</string>
     <string name="nav_dictionary">शब्दसंग्रह</string>
     <string name="nav_badges">माझे तारे</string>
 
     <!-- Home / Mascot -->
     <string name="mic_prompt">दाबा आणि मराठीत विचारा</string>
-    <string name="mic_listening">रॉबी ऐकत आहे... मराठीत बोला!</string>
+    <string name="mic_listening">यादव सर ऐकत आहेत... मराठीत बोला!</string>
     <string name="mic_stop">थांबा</string>
     <string name="type_fallback_label">मराठीत लिहा</string>
     <string name="type_fallback_placeholder">उदा. मला पाणी हवे आहे</string>
     <string name="search_button">शोधा</string>
     <string name="or_type_marathi">किंवा मराठीत लिहा / निवडा:</string>
-    <string name="ask_examples_title">रॉबीला हे विचारून पहा:</string>
+    <string name="ask_examples_title">यादव सरांना हे विचारून पहा:</string>
 
     <!-- Flashcard -->
     <string name="label_english_sentence">इंग्रजी वाक्य</string>
@@ -28,14 +28,14 @@
     <string name="practice_button">मी बोलून दाखवतो</string>
     <string name="practice_stop">थांबा</string>
     <string name="practice_prompt">आता मोठ्याने इंग्रजीत बोला:</string>
-    <string name="practice_listening">रॉबी तुमचे इंग्रजी ऐकत आहे...</string>
+    <string name="practice_listening">यादव सर तुमचे इंग्रजी ऐकत आहेत...</string>
     <string name="practice_try_again">पुन्हा प्रयत्न करा</string>
     <string name="practice_heard">तुम्ही म्हणालात:</string>
     <string name="spell_word_listen">स्पेलिंग ऐका</string>
     <string name="close">बंद करा</string>
 
     <!-- Encouragement & Status -->
-    <string name="welcome_msg">नमस्कार मित्रा! मी रॉबी! मला मराठीत विचार, मी तुला इंग्लिश शिकवेन!</string>
+    <string name="welcome_msg">नमस्कार मित्रा! मी यादव सर! मला मराठीत विचार, मी तुला इंग्लिश शिकवेन!</string>
     <string name="no_match_msg">अरे वा, छान प्रश्न आहे! माझ्या शब्दसंग्रहात यासारखी वाक्ये आहेत, खालीलपैकी निवडा.</string>
     <string name="mic_permission_needed">बोलून शिकण्यासाठी मायक्रोफोनची परवानगी द्या.</string>
     <string name="grant_permission">परवानगी द्या</string>
