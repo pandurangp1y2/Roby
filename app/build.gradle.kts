@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.robbymarathi.zpqmkr"
     minSdk = 24
     targetSdk = 37
-    versionCode = 8
-    versionName = "3.1"
+    versionCode = 9
+    versionName = "3.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
