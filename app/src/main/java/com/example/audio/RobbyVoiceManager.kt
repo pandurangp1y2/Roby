@@ -18,7 +18,8 @@ import java.util.concurrent.atomic.AtomicInteger
 enum class ListeningMode {
     NONE,
     ASK_MARATHI,
-    PRACTICE_ENGLISH
+    PRACTICE_ENGLISH,
+    ESSAY_MARATHI
 }
 
 class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListener {
@@ -237,7 +238,7 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         engine.speak(letter.uppercaseChar().toString(), TextToSpeech.QUEUE_FLUSH, null, id)
     }
 
-    fun spellWordAloud(word: String) {
+    fun spellWordAloud(word: String, marathiMeaning: String = "") {
         val engine = tts ?: return
         if (!_ttsReady.value) return
         val clean = word.filter { it.isLetter() }
@@ -251,12 +252,43 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
             val mode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
             val id = "spell_letter_${index}_${utteranceCounter.incrementAndGet()}"
             engine.speak(ch.uppercaseChar().toString(), mode, null, id)
-            engine.playSilentUtterance(180L, TextToSpeech.QUEUE_ADD, "sil_${utteranceCounter.incrementAndGet()}")
+            engine.playSilentUtterance(160L, TextToSpeech.QUEUE_ADD, "sil_${utteranceCounter.incrementAndGet()}")
         }
 
         engine.setSpeechRate(0.78f)
         val finalId = "spell_word_end_${utteranceCounter.incrementAndGet()}"
         engine.speak(clean, TextToSpeech.QUEUE_ADD, null, finalId)
+
+        if (marathiMeaning.isNotBlank()) {
+            engine.playSilentUtterance(280L, TextToSpeech.QUEUE_ADD, "sil_${utteranceCounter.incrementAndGet()}")
+            applyMarathiTeacherVoice(engine)
+            val mrId = "spell_mr_${utteranceCounter.incrementAndGet()}"
+            engine.speak("म्हणजे $marathiMeaning", TextToSpeech.QUEUE_ADD, null, mrId)
+        }
+    }
+
+    fun speakMeaningOnly(marathiMeaning: String) {
+        val engine = tts ?: return
+        if (!_ttsReady.value || marathiMeaning.isBlank()) return
+        applyMarathiTeacherVoice(engine)
+        val id = "spell_mr_only_${utteranceCounter.incrementAndGet()}"
+        engine.speak("म्हणजे $marathiMeaning", TextToSpeech.QUEUE_ADD, null, id)
+    }
+
+    fun speakEssayAloud(englishLines: List<String>, slow: Boolean = false) {
+        val engine = tts ?: return
+        if (!_ttsReady.value) return
+        val cleanLines = englishLines.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleanLines.isEmpty()) return
+
+        stopSpeaking()
+        applyEnglishTeacherVoice(engine, slow = slow)
+        cleanLines.forEachIndexed { index, line ->
+            val mode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val id = "essay_${index}_${utteranceCounter.incrementAndGet()}"
+            engine.speak(line, mode, null, id)
+            engine.playSilentUtterance(if (slow) 520L else 360L, TextToSpeech.QUEUE_ADD, "sil_${utteranceCounter.incrementAndGet()}")
+        }
     }
 
     fun stopSpeaking() {
@@ -274,7 +306,7 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
 
     fun buildRecognizeIntent(mode: ListeningMode): Intent {
         val lang = when (mode) {
-            ListeningMode.ASK_MARATHI -> "mr-IN"
+            ListeningMode.ASK_MARATHI, ListeningMode.ESSAY_MARATHI -> "mr-IN"
             ListeningMode.PRACTICE_ENGLISH -> "en-IN"
             ListeningMode.NONE -> "mr-IN"
         }
@@ -284,15 +316,15 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
             putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 5000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, if (mode == ListeningMode.ESSAY_MARATHI) 8000L else 5000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, if (mode == ListeningMode.ESSAY_MARATHI) 3500L else 2500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, if (mode == ListeningMode.ESSAY_MARATHI) 3500L else 2500L)
             putExtra(
                 RecognizerIntent.EXTRA_PROMPT,
-                if (mode == ListeningMode.ASK_MARATHI) {
-                    "यादव सरांना मराठीत विचारा..."
-                } else {
-                    "आता मोठ्याने इंग्रजीत बोला..."
+                when (mode) {
+                    ListeningMode.ASK_MARATHI -> "यादव सरांना मराठीत विचारा..."
+                    ListeningMode.ESSAY_MARATHI -> "निबंधाची मराठी ओळ बोला..."
+                    else -> "आता मोठ्याने इंग्रजीत बोला..."
                 }
             )
         }

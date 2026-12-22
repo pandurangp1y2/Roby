@@ -8,12 +8,14 @@ import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.ListeningMode
+import com.example.audio.MarathiWordMeanings
 import com.example.audio.RobbyVoiceManager
 import com.example.audio.SmartTranslator
 import com.example.audio.SpeechEvaluator
 import com.example.audio.TranslatorModelState
 import com.example.data.AppTab
 import com.example.data.BadgeDefinition
+import com.example.data.EssayResult
 import com.example.data.OfflineDictionary
 import com.example.data.PhraseCategory
 import com.example.data.PhraseItem
@@ -42,6 +44,12 @@ data class RobbyUiState(
     val robbyMessage: String = "नमस्कार मित्रा! मी यादव सर! मला मराठीत विचार, मी तुला इंग्लिश शिकवेन!",
     val practiceResult: PracticeResult? = null,
     val spellingWord: String? = null,
+    val spellingMeaning: String? = null,
+    val isLoadingSpellingMeaning: Boolean = false,
+    val essayInput: String = "",
+    val isGeneratingEssay: Boolean = false,
+    val essayResult: EssayResult? = null,
+    val essayError: String? = null,
     val selectedCategory: PhraseCategory? = null,
     val dictionaryQuery: String = "",
     val celebrating: Boolean = false,
@@ -96,6 +104,7 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
         when (mode) {
             ListeningMode.ASK_MARATHI -> handleAskMarathiResults(matches)
             ListeningMode.PRACTICE_ENGLISH -> handlePracticeEnglishResults(matches)
+            ListeningMode.ESSAY_MARATHI -> handleEssayMicResults(matches)
             ListeningMode.NONE -> Unit
         }
     }
@@ -336,22 +345,56 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
         voiceManager.speakEnglish(phrase.english, slow = true)
     }
 
+    private var wordMeaningJob: Job? = null
+    private var essayJob: Job? = null
+
     fun openSpelling(word: String) {
         val clean = word.filter { it.isLetter() }
         if (clean.isEmpty()) return
-        _uiState.update { it.copy(spellingWord = clean) }
-        voiceManager.spellWordAloud(clean)
+        wordMeaningJob?.cancel()
+
+        val cachedMeaning = MarathiWordMeanings.lookup(clean)
+        _uiState.update {
+            it.copy(
+                spellingWord = clean,
+                spellingMeaning = cachedMeaning,
+                isLoadingSpellingMeaning = cachedMeaning == null && hasInternetConnection()
+            )
+        }
+
+        // Spell letter-by-letter -> English word -> Marathi meaning (if already cached)
+        voiceManager.spellWordAloud(clean, cachedMeaning.orEmpty())
+
         viewModelScope.launch {
             val unlocked = progressRepo.recordSpelledWord()
             if (unlocked.isNotEmpty()) {
                 showBadgeBanner(unlocked.first())
             }
         }
+
+        if (cachedMeaning == null && hasInternetConnection()) {
+            val sentenceContext = _uiState.value.activePhrase?.english.orEmpty()
+            wordMeaningJob = viewModelScope.launch {
+                val meaning = smartTranslator.getWordMeaning(clean, sentenceContext)
+                if (_uiState.value.spellingWord?.equals(clean, ignoreCase = true) == true) {
+                    _uiState.update {
+                        it.copy(
+                            spellingMeaning = meaning,
+                            isLoadingSpellingMeaning = false
+                        )
+                    }
+                    if (!meaning.isNullOrBlank()) {
+                        voiceManager.speakMeaningOnly(meaning)
+                    }
+                }
+            }
+        }
     }
 
     fun replaySpelling() {
         val word = _uiState.value.spellingWord ?: return
-        voiceManager.spellWordAloud(word)
+        val meaning = _uiState.value.spellingMeaning.orEmpty()
+        voiceManager.spellWordAloud(word, meaning)
     }
 
     fun speakSingleLetter(letter: Char) {
@@ -359,8 +402,123 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeSpelling() {
+        wordMeaningJob?.cancel()
         voiceManager.stopSpeaking()
-        _uiState.update { it.copy(spellingWord = null) }
+        _uiState.update {
+            it.copy(
+                spellingWord = null,
+                spellingMeaning = null,
+                isLoadingSpellingMeaning = false
+            )
+        }
+    }
+
+    // === Essay Tab Actions ===
+    fun updateEssayInput(text: String) {
+        _uiState.update { it.copy(essayInput = text, essayError = null) }
+    }
+
+    fun selectEssayTopic(topic: String) {
+        _uiState.update { it.copy(essayInput = topic, essayError = null) }
+        generateEssay(topic)
+    }
+
+    fun toggleEssayMic() {
+        if (voiceManager.listeningMode.value == ListeningMode.ESSAY_MARATHI) {
+            voiceManager.stopListening()
+            return
+        }
+        _uiState.update { it.copy(essayError = null) }
+        voiceManager.startListening(
+            mode = ListeningMode.ESSAY_MARATHI,
+            onResults = { matches -> handleEssayMicResults(matches) },
+            onError = { err -> _uiState.update { it.copy(essayError = err) } },
+            onFallbackToSystemDialog = { mode -> _systemMicRequest.value = mode }
+        )
+    }
+
+    private fun handleEssayMicResults(matches: List<String>) {
+        val spoken = matches.firstOrNull()?.trim().orEmpty()
+        if (spoken.isBlank()) return
+        val formattedLine = if (spoken.last() in listOf('.', '।', '?', '!')) spoken else "$spoken."
+        _uiState.update { cur ->
+            val updated = if (cur.essayInput.isBlank()) {
+                formattedLine
+            } else {
+                "${cur.essayInput.trimEnd()}\n$formattedLine"
+            }
+            cur.copy(essayInput = updated, essayError = null)
+        }
+    }
+
+    fun generateEssay(rawInput: String = _uiState.value.essayInput) {
+        val cleaned = rawInput.trim()
+        if (cleaned.isEmpty()) {
+            _uiState.update {
+                it.copy(essayError = "कृपया निबंधाचा विषय निवडा किंवा माईक दाबून मराठी ओळी बोला!")
+            }
+            return
+        }
+        if (!hasInternetConnection()) {
+            _uiState.update {
+                it.copy(essayError = "निबंध तयार करण्यासाठी कृपया इंटरनेट चालू करा!")
+            }
+            return
+        }
+        essayJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isGeneratingEssay = true,
+                essayError = null
+            )
+        }
+        essayJob = viewModelScope.launch {
+            val res = smartTranslator.generateEssay(cleaned)
+            res.onSuccess { essay ->
+                _uiState.update {
+                    it.copy(
+                        isGeneratingEssay = false,
+                        essayResult = essay,
+                        essayError = null
+                    )
+                }
+            }.onFailure { err ->
+                val shortCode = err.message.orEmpty().take(80).ifBlank { err.javaClass.simpleName }
+                _uiState.update {
+                    it.copy(
+                        isGeneratingEssay = false,
+                        essayError = "निबंध तयार करताना अडचण आली ($shortCode). पुन्हा प्रयत्न करा!"
+                    )
+                }
+            }
+        }
+    }
+
+    fun speakEssayNormal() {
+        val essay = _uiState.value.essayResult ?: return
+        voiceManager.speakEssayAloud(essay.lines.map { it.english }, slow = false)
+    }
+
+    fun speakEssaySlow() {
+        val essay = _uiState.value.essayResult ?: return
+        voiceManager.speakEssayAloud(essay.lines.map { it.english }, slow = true)
+    }
+
+    fun speakEssayLine(englishLine: String) {
+        voiceManager.speakEnglish(englishLine, slow = false)
+    }
+
+    fun clearEssay() {
+        essayJob?.cancel()
+        voiceManager.stopSpeaking()
+        _uiState.update {
+            it.copy(
+                essayInput = "",
+                isGeneratingEssay = false,
+                essayResult = null,
+                essayError = null
+            )
+        }
     }
 
     fun toggleAskMarathiMic() {

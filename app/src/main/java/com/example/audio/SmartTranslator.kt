@@ -1,6 +1,8 @@
 package com.example.audio
 
 import android.util.Log
+import com.example.data.EssayLine
+import com.example.data.EssayResult
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -21,8 +23,10 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "SmartTranslator"
-private const val PRIMARY_TIMEOUT_MS = 10_000L
-private const val FALLBACK_TIMEOUT_MS = 18_000L
+private const val PRIMARY_TIMEOUT_MS = 8_000L
+private const val FALLBACK_TIMEOUT_MS = 16_000L
+private const val ESSAY_PRIMARY_TIMEOUT_MS = 18_000L
+private const val ESSAY_FALLBACK_TIMEOUT_MS = 28_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -40,38 +44,82 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 
 data class SmartTranslation(
     val english: String,
-    val devanagariPronunciation: String
+    val devanagariPronunciation: String,
+    val wordMeanings: Map<String, String> = emptyMap()
 )
 
 /**
- * Fast, context-aware Marathi (including Marathish/Hinglish spoken in Devanagari) -> English
- * translator powered by Firebase AI Logic.
- * Uses ultra-fast gemini-3.5-flash-lite (ThinkingLevel.MINIMAL) as primary for ~1-2s latency,
+ * Ultra-fast, context-aware Marathi -> English translator, word-meaning helper, and
+ * 8-10 line essay builder powered by Firebase AI Logic.
+ * Uses gemini-3.5-flash-lite (ThinkingLevel.MINIMAL, low temperature) as primary for ~1s speed,
  * with automatic failover to gemini-4-hydrogen (ThinkingLevel.LOW) on transient errors.
  */
 class SmartTranslator {
 
-    private val cache = ConcurrentHashMap<String, SmartTranslation>()
+    private val sentenceCache = ConcurrentHashMap<String, SmartTranslation>()
 
-    private val translationSchema = Schema.obj(
+    private val sentenceSchema = Schema.obj(
         properties = mapOf(
-            "english" to Schema.string(
-                description = "Exact, natural, simple English translation."
-            ),
-            "devanagariPronunciation" to Schema.string(
-                description = "Accurate Marathi Devanagari pronunciation (Indian English)."
+            "english" to Schema.string(description = "Exact simple English sentence."),
+            "devanagariPronunciation" to Schema.string(description = "Accurate Marathi Devanagari pronunciation."),
+            "wordMeanings" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "word" to Schema.string(description = "English word from sentence"),
+                        "meaning" to Schema.string(description = "Short Marathi meaning (1-2 words)")
+                    )
+                ),
+                description = "Marathi meanings for every English word in the sentence."
             )
         )
     )
 
-    private val systemInstruction = content {
+    private val sentenceSystemInstruction = content {
         text(
             """
             Translate spoken Marathi (or Marathish/Hinglish in Devanagari) into simple, accurate English for grades 2-4.
             Use context carefully:
             - "मोबाईलची चार्जिंग फुल झाली आहे" -> english: "The mobile charging is full.", devanagariPronunciation: "द मोबाईल चार्जिंग इज फुल."
             - "उंदीर सापडला नाही" -> english: "The mouse was not found.", devanagariPronunciation: "द माऊस वॉज नॉट फाउंड."
-            Output only JSON fields. No praise or extra text.
+            Also return short Marathi meanings (1-2 words each) for all words in `english` inside `wordMeanings`.
+            JSON only. No praise or extra text.
+            """.trimIndent()
+        )
+    }
+
+    private val wordMeaningSchema = Schema.obj(
+        properties = mapOf(
+            "meaning" to Schema.string(description = "Simple Marathi meaning in 1-3 words.")
+        )
+    )
+
+    private val essaySchema = Schema.obj(
+        properties = mapOf(
+            "titleEnglish" to Schema.string(description = "Short English essay title."),
+            "titleMarathi" to Schema.string(description = "Short Marathi essay title."),
+            "lines" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "english" to Schema.string(description = "One simple English sentence."),
+                        "devanagariPronunciation" to Schema.string(description = "Accurate Marathi Devanagari pronunciation."),
+                        "marathiMeaning" to Schema.string(description = "Natural Marathi meaning of this sentence.")
+                    )
+                ),
+                description = "8 to 10 short, simple, numbered-ready sentences for grades 2-4."
+            )
+        )
+    )
+
+    private val essaySystemInstruction = content {
+        text(
+            """
+            You are a Maharashtra Zilla Parishad primary school teacher writing simple English essays for 2nd to 4th grade students.
+            Input is either a Marathi topic (e.g. "माझी शाळा") OR 1-10 spoken Marathi sentences from a student.
+            Rules:
+            - If the student gave multiple Marathi sentences, translate and organize ALL their sentences accurately into clean, simple English (8 to 10 lines total; expand gently only if they gave fewer than 8 lines).
+            - If the student gave only a topic, write 8 to 10 very simple, cheerful English sentences about it.
+            - For EVERY line include exact `english`, accurate `devanagariPronunciation` (Indian English in Marathi script), and natural `marathiMeaning`.
+            - JSON only.
             """.trimIndent()
         )
     }
@@ -79,37 +127,46 @@ class SmartTranslator {
     private fun buildModel(
         modelName: String,
         level: ThinkingLevel,
-        maxTokens: Int
+        schema: Schema,
+        maxTokens: Int,
+        instruction: com.google.firebase.ai.type.Content
     ): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = modelName,
-            systemInstruction = systemInstruction,
+            systemInstruction = instruction,
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
-                responseSchema = translationSchema
+                responseSchema = schema
                 maxOutputTokens = maxTokens
+                temperature = 0.1f
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = level
                 }
             }
         )
 
-    private val primaryModel by lazy {
-        // Ultra-fast model for instant 1-2s short sentence translation
+    private val primarySentenceModel by lazy {
+        buildModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, sentenceSchema, 700, sentenceSystemInstruction)
+    }
+    private val fallbackSentenceModel by lazy {
+        buildModel("gemini-4-hydrogen", ThinkingLevel.LOW, sentenceSchema, 1024, sentenceSystemInstruction)
+    }
+
+    private val primaryWordModel by lazy {
         buildModel(
-            modelName = "gemini-3.5-flash-lite",
-            level = ThinkingLevel.MINIMAL,
-            maxTokens = 512
+            "gemini-3.5-flash-lite",
+            ThinkingLevel.MINIMAL,
+            wordMeaningSchema,
+            180,
+            content { text("Return the simple 1-3 word Marathi meaning of the requested English word in context. JSON only.") }
         )
     }
 
-    private val fallbackModel by lazy {
-        // Higher-capacity fallback if flash-lite hits transient error/timeout
-        buildModel(
-            modelName = "gemini-4-hydrogen",
-            level = ThinkingLevel.LOW,
-            maxTokens = 1024
-        )
+    private val primaryEssayModel by lazy {
+        buildModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, essaySchema, 2400, essaySystemInstruction)
+    }
+    private val fallbackEssayModel by lazy {
+        buildModel("gemini-4-hydrogen", ThinkingLevel.LOW, essaySchema, 3072, essaySystemInstruction)
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -128,22 +185,26 @@ class SmartTranslator {
     }
 
     private suspend fun runWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        primaryTimeoutMs: Long,
+        fallbackTimeoutMs: Long,
         block: suspend (GenerativeModel) -> String
     ): String {
         try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
+            return withTimeout(primaryTimeoutMs) { block(primary) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary flash-lite timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+            Log.w(TAG, "Primary model timed out after ${primaryTimeoutMs}ms; falling back", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!isTransientAiFailure(e)) {
                 throw e
             }
-            Log.w(TAG, "Primary flash-lite hit transient error; falling back", e)
+            Log.w(TAG, "Primary model hit transient error; falling back", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+        return withTimeout(fallbackTimeoutMs) { block(fallback) }
     }
 
     suspend fun translate(marathiText: String): Result<SmartTranslation> {
@@ -153,10 +214,18 @@ class SmartTranslator {
         }
 
         val cacheKey = cleaned.lowercase().replace(Regex("\\s+"), " ")
-        cache[cacheKey]?.let { return Result.success(it) }
+        sentenceCache[cacheKey]?.let {
+            MarathiWordMeanings.rememberMeanings(it.wordMeanings)
+            return Result.success(it)
+        }
 
         return try {
-            val jsonString = runWithFallback { model ->
+            val jsonString = runWithFallback(
+                primary = primarySentenceModel,
+                fallback = fallbackSentenceModel,
+                primaryTimeoutMs = PRIMARY_TIMEOUT_MS,
+                fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
+            ) { model ->
                 val buffer = StringBuilder()
                 model.generateContentStream(cleaned).collect { chunk ->
                     buffer.append(chunk.text.orEmpty())
@@ -165,35 +234,136 @@ class SmartTranslator {
             }
 
             if (jsonString.isBlank()) {
-                Log.e(TAG, "Gemini returned empty JSON response.")
                 return Result.failure(IllegalStateException("Empty AI response"))
             }
 
             val json = JSONObject(jsonString)
             val english = json.optString("english").trim()
             val pronunciation = json.optString("devanagariPronunciation").trim()
-
             if (english.isBlank()) {
-                Log.e(TAG, "Gemini JSON missing 'english' field: $jsonString")
                 return Result.failure(IllegalStateException("Missing english translation"))
             }
 
-            val safePronunciation = pronunciation.ifBlank {
-                EnglishToDevanagari.transliterate(english)
+            val meaningsMap = mutableMapOf<String, String>()
+            val meaningsArr = json.optJSONArray("wordMeanings")
+            if (meaningsArr != null) {
+                for (i in 0 until meaningsArr.length()) {
+                    val obj = meaningsArr.optJSONObject(i) ?: continue
+                    val w = obj.optString("word").trim()
+                    val m = obj.optString("meaning").trim()
+                    if (w.isNotEmpty() && m.isNotEmpty()) {
+                        meaningsMap[w.lowercase()] = m
+                    }
+                }
             }
+            MarathiWordMeanings.rememberMeanings(meaningsMap)
 
             val result = SmartTranslation(
                 english = english,
-                devanagariPronunciation = safePronunciation
+                devanagariPronunciation = pronunciation.ifBlank { EnglishToDevanagari.transliterate(english) },
+                wordMeanings = meaningsMap
             )
-            if (cache.size < 200) {
-                cache[cacheKey] = result
+            if (sentenceCache.size < 200) {
+                sentenceCache[cacheKey] = result
             }
             Result.success(result)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Smart AI translation failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getWordMeaning(word: String, sentenceContext: String): String? {
+        val clean = word.filter { it.isLetter() || it == '\'' }.trim()
+        if (clean.isEmpty()) return null
+        MarathiWordMeanings.lookup(clean)?.let { return it }
+
+        return try {
+            val prompt = "Word: \"$clean\"\nSentence: \"$sentenceContext\""
+            val jsonString = withTimeout(6_000L) {
+                val buffer = StringBuilder()
+                primaryWordModel.generateContentStream(prompt).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                }
+                buffer.toString()
+            }
+            val meaning = JSONObject(jsonString).optString("meaning").trim()
+            if (meaning.isNotEmpty()) {
+                MarathiWordMeanings.rememberMeaning(clean, meaning)
+                meaning
+            } else {
+                null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Word meaning lookup failed for $clean", e)
+            null
+        }
+    }
+
+    suspend fun generateEssay(marathiInput: String): Result<EssayResult> {
+        val cleaned = marathiInput.trim()
+        if (cleaned.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Empty essay input"))
+        }
+
+        return try {
+            val jsonString = runWithFallback(
+                primary = primaryEssayModel,
+                fallback = fallbackEssayModel,
+                primaryTimeoutMs = ESSAY_PRIMARY_TIMEOUT_MS,
+                fallbackTimeoutMs = ESSAY_FALLBACK_TIMEOUT_MS
+            ) { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(cleaned).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                }
+                buffer.toString()
+            }
+
+            if (jsonString.isBlank()) {
+                return Result.failure(IllegalStateException("Empty essay response"))
+            }
+
+            val json = JSONObject(jsonString)
+            val titleEn = json.optString("titleEnglish").trim().ifBlank { "My Essay" }
+            val titleMr = json.optString("titleMarathi").trim().ifBlank { "माझा निबंध" }
+            val arr = json.optJSONArray("lines") ?: return Result.failure(IllegalStateException("No essay lines"))
+
+            val lines = mutableListOf<EssayLine>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val en = obj.optString("english").trim()
+                val dev = obj.optString("devanagariPronunciation").trim()
+                val mr = obj.optString("marathiMeaning").trim()
+                if (en.isNotEmpty()) {
+                    lines.add(
+                        EssayLine(
+                            english = en,
+                            devanagariPronunciation = dev.ifBlank { EnglishToDevanagari.transliterate(en) },
+                            marathiMeaning = mr
+                        )
+                    )
+                }
+            }
+            if (lines.isEmpty()) {
+                return Result.failure(IllegalStateException("Empty essay lines"))
+            }
+
+            Result.success(
+                EssayResult(
+                    titleEnglish = titleEn,
+                    titleMarathi = titleMr,
+                    lines = lines
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Essay generation failed", e)
             Result.failure(e)
         }
     }

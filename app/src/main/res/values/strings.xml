@@ -6,6 +6,7 @@
 
     <!-- Navigation -->
     <string name="nav_home">यादव सर</string>
+    <string name="nav_essay">निबंध</string>
     <string name="nav_dictionary">शब्दसंग्रह</string>
     <string name="nav_badges">माझे तारे</string>
 

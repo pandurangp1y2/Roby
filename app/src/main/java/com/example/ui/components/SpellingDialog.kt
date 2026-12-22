@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +52,8 @@ import com.example.ui.theme.CardWhite
 import com.example.ui.theme.CreamBgTop
 import com.example.ui.theme.InkDark
 import com.example.ui.theme.InkMedium
+import com.example.ui.theme.LeafGreen
+import com.example.ui.theme.LeafGreenSoft
 import com.example.ui.theme.Marigold
 import com.example.ui.theme.MarigoldLight
 import com.example.ui.theme.RobbyTeal
@@ -62,6 +65,8 @@ import com.example.ui.theme.RobbyTealSoft
 fun SpellingDialog(
     word: String,
     activeLetterIndex: Int,
+    marathiMeaning: String?,
+    isLoadingMeaning: Boolean,
     onReplaySpelling: () -> Unit,
     onTapLetter: (Char) -> Unit,
     onDismiss: () -> Unit
@@ -208,7 +213,47 @@ fun SpellingDialog(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                if (isLoadingMeaning || !marathiMeaning.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Surface(
+                        color = LeafGreenSoft,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.5.dp, LeafGreen.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("spelling_marathi_meaning")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "मराठी अर्थ",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LeafGreen
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            if (isLoadingMeaning && marathiMeaning.isNullOrBlank()) {
+                                CircularProgressIndicator(
+                                    color = LeafGreen,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = marathiMeaning.orEmpty(),
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = InkDark,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
 
                 // Replay spelling button
                 Button(

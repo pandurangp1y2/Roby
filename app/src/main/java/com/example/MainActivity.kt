@@ -37,9 +37,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.SmartToy
@@ -78,6 +80,7 @@ import com.example.data.BadgeDefinition
 import com.example.ui.components.SpellingDialog
 import com.example.ui.screens.BadgesScreen
 import com.example.ui.screens.DictionaryScreen
+import com.example.ui.screens.EssayScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.theme.CardWhite
 import com.example.ui.theme.CreamBgBottom
@@ -107,7 +110,8 @@ class MainActivity : ComponentActivity() {
 
 private enum class PendingMicAction {
     ASK_MARATHI,
-    PRACTICE_ENGLISH
+    PRACTICE_ENGLISH,
+    ESSAY_MARATHI
 }
 
 @Composable
@@ -162,6 +166,7 @@ private fun RobbyAppRoot(
             when (action) {
                 PendingMicAction.ASK_MARATHI -> viewModel.toggleAskMarathiMic()
                 PendingMicAction.PRACTICE_ENGLISH -> viewModel.togglePracticeEnglishMic()
+                PendingMicAction.ESSAY_MARATHI -> viewModel.toggleEssayMic()
                 null -> Unit
             }
         } else {
@@ -178,6 +183,7 @@ private fun RobbyAppRoot(
             when (action) {
                 PendingMicAction.ASK_MARATHI -> viewModel.toggleAskMarathiMic()
                 PendingMicAction.PRACTICE_ENGLISH -> viewModel.togglePracticeEnglishMic()
+                PendingMicAction.ESSAY_MARATHI -> viewModel.toggleEssayMic()
             }
         } else {
             pendingMicAction = action
@@ -254,6 +260,7 @@ private fun RobbyAppRoot(
                         translatorModelState = translatorModelState,
                         onMicAskClick = { runWithMicPermission(PendingMicAction.ASK_MARATHI) },
                         onPracticeClick = { runWithMicPermission(PendingMicAction.PRACTICE_ENGLISH) },
+                        onEssayMicClick = { runWithMicPermission(PendingMicAction.ESSAY_MARATHI) },
                         viewModel = viewModel
                     )
                 }
@@ -311,6 +318,7 @@ private fun RobbyAppRoot(
                         translatorModelState = translatorModelState,
                         onMicAskClick = { runWithMicPermission(PendingMicAction.ASK_MARATHI) },
                         onPracticeClick = { runWithMicPermission(PendingMicAction.PRACTICE_ENGLISH) },
+                        onEssayMicClick = { runWithMicPermission(PendingMicAction.ESSAY_MARATHI) },
                         viewModel = viewModel
                     )
                 }
@@ -344,6 +352,8 @@ private fun RobbyAppRoot(
         SpellingDialog(
             word = word,
             activeLetterIndex = activeSpellingIndex,
+            marathiMeaning = uiState.spellingMeaning,
+            isLoadingMeaning = uiState.isLoadingSpellingMeaning,
             onReplaySpelling = viewModel::replaySpelling,
             onTapLetter = viewModel::speakSingleLetter,
             onDismiss = viewModel::closeSpelling
@@ -361,6 +371,7 @@ private fun TabContent(
     translatorModelState: com.example.audio.TranslatorModelState,
     onMicAskClick: () -> Unit,
     onPracticeClick: () -> Unit,
+    onEssayMicClick: () -> Unit,
     viewModel: RobbyViewModel
 ) {
     when (uiState.currentTab) {
@@ -384,6 +395,22 @@ private fun TabContent(
             onCloseFlashcard = viewModel::clearActivePhrase,
             onDismissStatus = viewModel::dismissStatus,
             onOpenBadges = { viewModel.selectTab(AppTab.BADGES) }
+        )
+
+        AppTab.ESSAY -> EssayScreen(
+            essayInput = uiState.essayInput,
+            isListening = listeningMode == com.example.audio.ListeningMode.ESSAY_MARATHI,
+            isGenerating = uiState.isGeneratingEssay,
+            essayResult = uiState.essayResult,
+            essayError = uiState.essayError,
+            onInputChange = viewModel::updateEssayInput,
+            onMicClick = onEssayMicClick,
+            onSelectTopic = viewModel::selectEssayTopic,
+            onGenerateClick = { viewModel.generateEssay() },
+            onClearClick = viewModel::clearEssay,
+            onSpeakFullNormal = viewModel::speakEssayNormal,
+            onSpeakFullSlow = viewModel::speakEssaySlow,
+            onSpeakLine = viewModel::speakEssayLine
         )
 
         AppTab.DICTIONARY -> DictionaryScreen(
@@ -442,6 +469,7 @@ private fun BadgeUnlockedBanner(
 
 private fun tabIcon(tab: AppTab, selected: Boolean) = when (tab) {
     AppTab.HOME -> if (selected) Icons.Rounded.SmartToy else Icons.Outlined.SmartToy
+    AppTab.ESSAY -> if (selected) Icons.Rounded.EditNote else Icons.Outlined.EditNote
     AppTab.DICTIONARY -> if (selected) Icons.Rounded.MenuBook else Icons.Outlined.MenuBook
     AppTab.BADGES -> if (selected) Icons.Rounded.EmojiEvents else Icons.Outlined.EmojiEvents
 }

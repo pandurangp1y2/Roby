@@ -70,9 +70,22 @@ data class ProgressSnapshot(
 
 enum class AppTab(@StringRes val labelRes: Int) {
     HOME(R.string.nav_home),
+    ESSAY(R.string.nav_essay),
     DICTIONARY(R.string.nav_dictionary),
     BADGES(R.string.nav_badges)
 }
+
+data class EssayLine(
+    val english: String,
+    val devanagariPronunciation: String,
+    val marathiMeaning: String
+)
+
+data class EssayResult(
+    val titleEnglish: String,
+    val titleMarathi: String,
+    val lines: List<EssayLine>
+)
 
 enum class RobbyMood {
     IDLE,

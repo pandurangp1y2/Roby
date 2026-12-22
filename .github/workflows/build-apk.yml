@@ -178,8 +178,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: robby-latest
-          name: "रॉबी - यादव सर (माझा इंग्लिश मित्र) v3.3"
-          body: "आता सुपर फास्ट भाषांतर (~१-२ सेकंदांत)! आणि विद्यार्थ्यांनी वाक्य वाचून दाखवल्यावर छान छोटी शाबासकी ('वाह! शाब्बास! खूप छान!').\n\nवेगवान लिंक:\nhttps://raw.githubusercontent.com/pandurangp1y2/Roby/download/Robby-Marathi-English.apk"
+          name: "रॉबी - यादव सर (माझा इंग्लिश मित्र) v4.0"
+          body: "मोठा अपडेट! १) शब्दावर टॅप केल्यावर स्पेलिंग + इंग्रजी उच्चार + लगेच मराठी अर्थ दिसेल व ऐकूही येईल! २) स्वतंत्र 'निबंध' टॅब — मराठीत ८-१० ओळी बोला किंवा विषय निवडा आणि अचूक इंग्रजी निबंध उच्चार व अर्थासह तयार करा!\n\nवेगवान लिंक:\nhttps://raw.githubusercontent.com/pandurangp1y2/Roby/download/Robby-Marathi-English.apk"
           files: app/build/outputs/apk/release/Robby-Marathi-English.apk
           make_latest: true
 
@@ -197,6 +197,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Robby-Marathi-English.apk
-          git commit -m "Publish Robby-Marathi-English.apk v3.3 ($SIZE)"
+          git commit -m "Publish Robby-Marathi-English.apk v4.0 ($SIZE)"
           git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" download
           echo "::notice::Backup direct download URL: https://raw.githubusercontent.com/${{ github.repository }}/download/Robby-Marathi-English.apk"
