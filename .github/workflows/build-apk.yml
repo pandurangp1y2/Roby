@@ -4,12 +4,26 @@ on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+  schedule:
+    # Touches the signing keystore cache every 5 days so GitHub's 7-day TTL never evicts it
+    - cron: '0 4 */5 * *'
 
 permissions:
   contents: write
 
 jobs:
+  keep-keystore-warm:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Touch signing keystore cache
+        uses: actions/cache/restore@v4
+        with:
+          path: debug.keystore
+          key: robby-permanent-debug-keystore-v1
+
   build-debug-apk:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -65,7 +79,7 @@ jobs:
               -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Robby Yadav Sir,O=ZP School,C=IN"
-            echo "::warning::Generated a new debug.keystore (save as DEBUG_KEYSTORE_BASE64 secret for multi-month permanent updates)"
+            echo "::warning::Generated a new debug.keystore (kept alive via 5-day scheduled cache touch)"
           fi
           echo "Signing certificate fingerprint:"
           keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA256:" || true
