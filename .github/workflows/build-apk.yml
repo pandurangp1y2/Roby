@@ -37,13 +37,26 @@ jobs:
             set -o pipefail
           fi
 
-      - name: Prepare debug keystore
+      - name: Restore cached signing keystore
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: robby-permanent-debug-keystore-v1
+
+      - name: Prepare consistent signing keystore
         shell: bash
+        env:
+          SECRET_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -s debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore || true
-          fi
-          if ! [ -s debug.keystore ] || ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey > /dev/null 2>&1; then
+          if [ -n "$SECRET_KEYSTORE_B64" ]; then
+            echo "$SECRET_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > debug.keystore
+            echo "::notice::Using permanent GitHub Secret DEBUG_KEYSTORE_BASE64"
+          elif [ -s debug.keystore.base64 ]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "::notice::Using repository debug.keystore.base64"
+          elif [ -s debug.keystore ] && keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey > /dev/null 2>&1; then
+            echo "::notice::Using cached permanent debug.keystore"
+          else
             rm -f debug.keystore
             keytool -genkeypair -noprompt \
               -keystore debug.keystore \
@@ -51,8 +64,11 @@ jobs:
               -alias androiddebugkey \
               -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+              -dname "CN=Robby Yadav Sir,O=ZP School,C=IN"
+            echo "::warning::Generated a new debug.keystore (save as DEBUG_KEYSTORE_BASE64 secret for multi-month permanent updates)"
           fi
+          echo "Signing certificate fingerprint:"
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA256:" || true
 
       - name: Ensure .env file exists
         shell: bash
@@ -83,7 +99,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: robby-latest
-          name: "रॉबी - यादव सर (माझा इंग्लिश मित्र) v1.1"
-          body: "इयत्ता २ री ते ४ थी च्या विद्यार्थ्यांसाठी १००% मोफत व ऑफलाईन ॲप (आवाज ओळख सुधारणा + यादव सर!). खालील Robby-Marathi-English.apk फाईल डाऊनलोड करून इन्स्टॉल करा किंवा Google Drive वर अपलोड करा."
+          name: "रॉबी - यादव सर (माझा इंग्लिश मित्र) v1.2"
+          body: "इयत्ता २ री ते ४ थी च्या विद्यार्थ्यांसाठी १००% मोफत व ऑफलाईन ॲप (यादव सरांचा पुरुष आवाज + सुधारित माईक + एकसमान अपडेट सिग्नेचर). खालील Robby-Marathi-English.apk फाईल डाऊनलोड करून इन्स्टॉल करा किंवा Google Drive वर अपलोड करा."
           files: app/build/outputs/apk/debug/Robby-Marathi-English.apk
           make_latest: true

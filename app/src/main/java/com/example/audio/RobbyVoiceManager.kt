@@ -8,6 +8,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +29,11 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
 
     private var marathiLocale: Locale = Locale.forLanguageTag("mr-IN")
     private var englishLocale: Locale = Locale.forLanguageTag("en-IN")
+    private var marathiVoice: Voice? = null
+    private var englishVoice: Voice? = null
+    private var marathiIsNativeMale: Boolean = false
+    private var englishIsNativeMale: Boolean = false
+
     private var activeUtteranceCount = 0
     private var listenStartTimeMs = 0L
 
@@ -79,6 +85,16 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
             else -> Locale.ENGLISH
         }
 
+        // Actively choose male voices for "यादव सर" (preferring offline local voices!)
+        val allVoices = runCatching { engine.voices?.toList() }.getOrNull().orEmpty()
+        val mrPick = pickPreferredMaleVoice(allVoices, marathiLocale, MARATHI_MALE_HINTS)
+        marathiVoice = mrPick.first
+        marathiIsNativeMale = mrPick.second
+
+        val enPick = pickPreferredMaleVoice(allVoices, englishLocale, ENGLISH_MALE_HINTS)
+        englishVoice = enPick.first
+        englishIsNativeMale = enPick.second
+
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 activeUtteranceCount++
@@ -112,6 +128,64 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         _ttsReady.value = true
     }
 
+    /**
+     * Picks the best male Voice matching [targetLocale], preferring offline/local voices.
+     * Returns Pair(selectedVoice, isConfirmedMaleVoice).
+     */
+    private fun pickPreferredMaleVoice(
+        voices: List<Voice>,
+        targetLocale: Locale,
+        maleHints: List<String>
+    ): Pair<Voice?, Boolean> {
+        val targetLang = targetLocale.language.lowercase()
+        val targetCountry = targetLocale.country.lowercase()
+
+        val langVoices = voices.filter { v ->
+            v.locale.language.lowercase() == targetLang &&
+                (targetCountry.isEmpty() || v.locale.country.lowercase() == targetCountry)
+        }.ifEmpty {
+            voices.filter { it.locale.language.lowercase() == targetLang }
+        }
+
+        if (langVoices.isEmpty()) return null to false
+
+        val confirmedMale = langVoices.filter { voice ->
+            val name = voice.name.lowercase()
+            val features = runCatching { voice.features }.getOrNull().orEmpty()
+                .joinToString(" ").lowercase()
+            val looksFemale = name.contains("female") || features.contains("female") ||
+                FEMALE_HINTS.any { name.contains(it) }
+            val looksMale = maleHints.any { name.contains(it) } ||
+                (name.contains("male") && !name.contains("female")) ||
+                (features.contains("male") && !features.contains("female"))
+            looksMale && !looksFemale
+        }
+
+        if (confirmedMale.isNotEmpty()) {
+            val best = confirmedMale.sortedBy { if (it.isNetworkConnectionRequired) 1 else 0 }.first()
+            return best to true
+        }
+
+        // No distinct male voice installed — return best local voice and tune pitch down warmly
+        val fallbackLocal = langVoices.sortedBy { if (it.isNetworkConnectionRequired) 1 else 0 }.firstOrNull()
+        return fallbackLocal to false
+    }
+
+    private fun applyMarathiTeacherVoice(engine: TextToSpeech) {
+        marathiVoice?.let { runCatching { engine.voice = it } }
+            ?: runCatching { engine.language = marathiLocale }
+        // Natural male pitch if native male voice exists; deeper warm teacher pitch if only default female voice is installed
+        engine.setPitch(if (marathiIsNativeMale) 0.96f else 0.78f)
+        engine.setSpeechRate(0.90f)
+    }
+
+    private fun applyEnglishTeacherVoice(engine: TextToSpeech, slow: Boolean = false) {
+        englishVoice?.let { runCatching { engine.voice = it } }
+            ?: runCatching { engine.language = englishLocale }
+        engine.setPitch(if (englishIsNativeMale) 0.96f else 0.80f)
+        engine.setSpeechRate(if (slow) 0.55f else 0.80f)
+    }
+
     private fun isLocaleUsable(engine: TextToSpeech, locale: Locale): Boolean {
         val result = engine.isLanguageAvailable(locale)
         return result >= TextToSpeech.LANG_AVAILABLE
@@ -122,16 +196,12 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         if (!_ttsReady.value) return
         stopSpeaking()
 
-        engine.language = marathiLocale
-        engine.setSpeechRate(0.92f)
-        engine.setPitch(1.04f)
+        applyMarathiTeacherVoice(engine)
         val id1 = "mr_${utteranceCounter.incrementAndGet()}"
         engine.speak(marathiIntro, TextToSpeech.QUEUE_FLUSH, null, id1)
         engine.playSilentUtterance(280L, TextToSpeech.QUEUE_ADD, "sil_${utteranceCounter.incrementAndGet()}")
 
-        engine.language = englishLocale
-        engine.setSpeechRate(0.8f)
-        engine.setPitch(1.02f)
+        applyEnglishTeacherVoice(engine, slow = false)
         val id2 = "en_${utteranceCounter.incrementAndGet()}"
         engine.speak(englishSentence, TextToSpeech.QUEUE_ADD, null, id2)
     }
@@ -141,9 +211,7 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         if (!_ttsReady.value) return
         stopSpeaking()
 
-        engine.language = englishLocale
-        engine.setSpeechRate(if (slow) 0.55f else 0.8f)
-        engine.setPitch(1.02f)
+        applyEnglishTeacherVoice(engine, slow = slow)
         val id = "en_${utteranceCounter.incrementAndGet()}"
         engine.speak(englishSentence, TextToSpeech.QUEUE_FLUSH, null, id)
     }
@@ -153,9 +221,7 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         if (!_ttsReady.value) return
         stopSpeaking()
 
-        engine.language = marathiLocale
-        engine.setSpeechRate(0.92f)
-        engine.setPitch(1.04f)
+        applyMarathiTeacherVoice(engine)
         val id = "mr_${utteranceCounter.incrementAndGet()}"
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
     }
@@ -165,9 +231,8 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         if (!_ttsReady.value) return
         stopSpeaking()
 
-        engine.language = englishLocale
+        applyEnglishTeacherVoice(engine, slow = false)
         engine.setSpeechRate(0.75f)
-        engine.setPitch(1.05f)
         val id = "letter_${utteranceCounter.incrementAndGet()}"
         engine.speak(letter.uppercaseChar().toString(), TextToSpeech.QUEUE_FLUSH, null, id)
     }
@@ -179,8 +244,7 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         if (clean.isEmpty()) return
 
         stopSpeaking()
-        engine.language = englishLocale
-        engine.setPitch(1.04f)
+        applyEnglishTeacherVoice(engine, slow = false)
         engine.setSpeechRate(0.75f)
 
         clean.forEachIndexed { index, ch ->
@@ -208,11 +272,6 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         }.getOrDefault(false)
     }
 
-    /**
-     * Shared RecognizerIntent builder — avoids strict EXTRA_PREFER_OFFLINE which fails instantly
-     * on phones without downloaded mr-IN offline voice packs, and sets generous silence timeouts
-     * so 2nd–4th grade kids have plenty of time to speak.
-     */
     fun buildRecognizeIntent(mode: ListeningMode): Intent {
         val lang = when (mode) {
             ListeningMode.ASK_MARATHI -> "mr-IN"
@@ -311,8 +370,6 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
                 activeResultCallback = null
 
                 if (immediateSystemIssue) {
-                    // Seamlessly open Android's native Google Voice popup which works reliably
-                    // on Oppo/Realme/Vivo/Xiaomi devices when headless recognition quits early!
                     onFallbackToSystemDialog(mode)
                     return
                 }
@@ -378,5 +435,21 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
             tts?.shutdown()
         }
         tts = null
+    }
+
+    private companion object {
+        // Common Google TTS male voice identifiers for Indian English & Marathi/Hindi
+        val ENGLISH_MALE_HINTS = listOf(
+            "en-in-x-end", "en-in-x-ene", "wavenet-b", "wavenet-c", "neural2-b",
+            "en-us-x-tpd", "en-us-x-iom", "en-gb-x-rjs", "en-gb-x-gbd"
+        )
+        val MARATHI_MALE_HINTS = listOf(
+            "mr-in-x-mrb", "mr-in-x-mrd", "hi-in-x-hid", "hi-in-x-hic",
+            "wavenet-b", "neural2-b", "standard-b"
+        )
+        val FEMALE_HINTS = listOf(
+            "en-in-x-ena", "en-in-x-enc", "en-in-x-ahp", "mr-in-x-mrf",
+            "hi-in-x-hia", "wavenet-a", "wavenet-c", "neural2-a"
+        )
     }
 }
