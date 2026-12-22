@@ -3,6 +3,8 @@ package com.example.audio
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -27,6 +29,7 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
     private var tts: TextToSpeech? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private val utteranceCounter = AtomicInteger(0)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var marathiLocale: Locale = Locale.forLanguageTag("mr-IN")
     private var englishLocale: Locale = Locale.forLanguageTag("en-IN")
@@ -37,6 +40,14 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
 
     private var activeUtteranceCount = 0
     private var listenStartTimeMs = 0L
+
+    // Deferred chaining so engine.voice is never mutated while queued utterances of another language play
+    private var pendingSpellEndUtteranceId: String? = null
+    private var pendingSpellingMeaning: String? = null
+    private var isSpellingSequenceActive: Boolean = false
+    private var pendingAfterIntroUtteranceId: String? = null
+    private var pendingAfterIntroEnglish: String? = null
+    private var speechGeneration: Int = 0
 
     private val _ttsReady = MutableStateFlow(false)
     val ttsReady: StateFlow<Boolean> = _ttsReady.asStateFlow()
@@ -86,11 +97,13 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
             else -> Locale.ENGLISH
         }
 
-        // Actively choose male voices for "यादव सर" (preferring offline local voices!)
         val allVoices = runCatching { engine.voices?.toList() }.getOrNull().orEmpty()
-        val mrPick = pickPreferredMaleVoice(allVoices, marathiLocale, MARATHI_MALE_HINTS)
-        marathiVoice = mrPick.first
-        marathiIsNativeMale = mrPick.second
+
+        // Pick a true male Devanagari voice so "यादव सर" NEVER flips from male (English) to female (Marathi)
+        val devanagariPick = pickBestMaleDevanagariVoice(allVoices, marathiLocale)
+        marathiVoice = devanagariPick.first
+        marathiIsNativeMale = devanagariPick.second
+        marathiVoice?.locale?.let { marathiLocale = it }
 
         val enPick = pickPreferredMaleVoice(allVoices, englishLocale, ENGLISH_MALE_HINTS)
         englishVoice = enPick.first
@@ -108,17 +121,55 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
 
             override fun onDone(utteranceId: String?) {
                 activeUtteranceCount = (activeUtteranceCount - 1).coerceAtLeast(0)
+                if (utteranceId != null && utteranceId == pendingSpellEndUtteranceId) {
+                    val gen = speechGeneration
+                    val meaning = pendingSpellingMeaning
+                    pendingSpellEndUtteranceId = null
+                    pendingSpellingMeaning = null
+                    _activeSpellingIndex.value = -1
+                    isSpellingSequenceActive = false
+                    if (!meaning.isNullOrBlank()) {
+                        mainHandler.postDelayed({
+                            if (gen == speechGeneration) {
+                                speakMarathiInternal("म्हणजे $meaning", flush = false)
+                            }
+                        }, 220L)
+                        return
+                    }
+                } else if (utteranceId != null && utteranceId == pendingAfterIntroUtteranceId) {
+                    val gen = speechGeneration
+                    val eng = pendingAfterIntroEnglish
+                    pendingAfterIntroUtteranceId = null
+                    pendingAfterIntroEnglish = null
+                    if (!eng.isNullOrBlank()) {
+                        mainHandler.postDelayed({
+                            if (gen == speechGeneration) {
+                                speakEnglishInternal(eng, slow = false, flush = false)
+                            }
+                        }, 220L)
+                        return
+                    }
+                } else if (utteranceId != null && utteranceId.startsWith("spell_word_end_")) {
+                    _activeSpellingIndex.value = -1
+                    isSpellingSequenceActive = false
+                }
                 if (activeUtteranceCount == 0) {
                     _isSpeaking.value = false
-                }
-                if (utteranceId != null && utteranceId.startsWith("spell_word_end_")) {
-                    _activeSpellingIndex.value = -1
                 }
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
                 activeUtteranceCount = (activeUtteranceCount - 1).coerceAtLeast(0)
+                if (utteranceId == pendingSpellEndUtteranceId) {
+                    pendingSpellEndUtteranceId = null
+                    pendingSpellingMeaning = null
+                    isSpellingSequenceActive = false
+                }
+                if (utteranceId == pendingAfterIntroUtteranceId) {
+                    pendingAfterIntroUtteranceId = null
+                    pendingAfterIntroEnglish = null
+                }
                 if (activeUtteranceCount == 0) {
                     _isSpeaking.value = false
                 }
@@ -127,6 +178,61 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         })
 
         _ttsReady.value = true
+    }
+
+    /**
+     * Most Android phones only ship a single FEMALE voice for Marathi (mr-in-x-mrf-local),
+     * while Google TTS ships real MALE voices for Hindi Devanagari (hi-in-x-hid / hi-in-x-hie).
+     * Preference order keeps "यादव सर" consistently male across letters, words, and meanings:
+     * 1) Confirmed male local mr-IN voice
+     * 2) Confirmed male local hi-IN Devanagari voice
+     * 3) Confirmed male network mr-IN / hi-IN voice
+     * 4) Best local mr-IN voice pitched deeper
+     */
+    private fun pickBestMaleDevanagariVoice(
+        voices: List<Voice>,
+        preferredMarathi: Locale
+    ): Pair<Voice?, Boolean> {
+        val mrVoices = voices.filter { it.locale.language.lowercase() == "mr" }
+        val hiVoices = voices.filter { it.locale.language.lowercase() == "hi" }
+
+        val mrLocalMale = findConfirmedMale(mrVoices, MARATHI_MALE_HINTS, localOnly = true)
+        if (mrLocalMale != null) return mrLocalMale to true
+
+        val hiLocalMale = findConfirmedMale(hiVoices, HINDI_MALE_HINTS, localOnly = true)
+        if (hiLocalMale != null) return hiLocalMale to true
+
+        val mrNetMale = findConfirmedMale(mrVoices, MARATHI_MALE_HINTS, localOnly = false)
+        if (mrNetMale != null) return mrNetMale to true
+
+        val hiNetMale = findConfirmedMale(hiVoices, HINDI_MALE_HINTS, localOnly = false)
+        if (hiNetMale != null) return hiNetMale to true
+
+        val preferredLocal = mrVoices.ifEmpty {
+            voices.filter { it.locale.language.lowercase() == preferredMarathi.language.lowercase() }
+        }.sortedBy { if (it.isNetworkConnectionRequired) 1 else 0 }.firstOrNull()
+
+        return preferredLocal to false
+    }
+
+    private fun findConfirmedMale(
+        voices: List<Voice>,
+        maleHints: List<String>,
+        localOnly: Boolean
+    ): Voice? {
+        return voices.filter { voice ->
+            if (localOnly && voice.isNetworkConnectionRequired) return@filter false
+            val name = voice.name.lowercase()
+            val features = runCatching { voice.features }.getOrNull().orEmpty()
+                .joinToString(" ").lowercase()
+            val looksFemale = name.contains("female") || features.contains("female") ||
+                name.contains("#female") || FEMALE_HINTS.any { name.contains(it) }
+            val looksMale = maleHints.any { name.contains(it) } ||
+                name.contains("#male") ||
+                (name.contains("male") && !name.contains("female")) ||
+                (features.contains("male") && !features.contains("female"))
+            looksMale && !looksFemale
+        }.sortedBy { if (it.isNetworkConnectionRequired) 1 else 0 }.firstOrNull()
     }
 
     /**
@@ -150,24 +256,12 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
 
         if (langVoices.isEmpty()) return null to false
 
-        val confirmedMale = langVoices.filter { voice ->
-            val name = voice.name.lowercase()
-            val features = runCatching { voice.features }.getOrNull().orEmpty()
-                .joinToString(" ").lowercase()
-            val looksFemale = name.contains("female") || features.contains("female") ||
-                FEMALE_HINTS.any { name.contains(it) }
-            val looksMale = maleHints.any { name.contains(it) } ||
-                (name.contains("male") && !name.contains("female")) ||
-                (features.contains("male") && !features.contains("female"))
-            looksMale && !looksFemale
-        }
+        val localMale = findConfirmedMale(langVoices, maleHints, localOnly = true)
+        if (localMale != null) return localMale to true
 
-        if (confirmedMale.isNotEmpty()) {
-            val best = confirmedMale.sortedBy { if (it.isNetworkConnectionRequired) 1 else 0 }.first()
-            return best to true
-        }
+        val anyMale = findConfirmedMale(langVoices, maleHints, localOnly = false)
+        if (anyMale != null) return anyMale to true
 
-        // No distinct male voice installed — return best local voice and tune pitch down warmly
         val fallbackLocal = langVoices.sortedBy { if (it.isNetworkConnectionRequired) 1 else 0 }.firstOrNull()
         return fallbackLocal to false
     }
@@ -175,15 +269,14 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
     private fun applyMarathiTeacherVoice(engine: TextToSpeech) {
         marathiVoice?.let { runCatching { engine.voice = it } }
             ?: runCatching { engine.language = marathiLocale }
-        // Natural male pitch if native male voice exists; deeper warm teacher pitch if only default female voice is installed
-        engine.setPitch(if (marathiIsNativeMale) 0.96f else 0.78f)
+        engine.setPitch(if (marathiIsNativeMale) 0.96f else 0.72f)
         engine.setSpeechRate(0.90f)
     }
 
     private fun applyEnglishTeacherVoice(engine: TextToSpeech, slow: Boolean = false) {
         englishVoice?.let { runCatching { engine.voice = it } }
             ?: runCatching { engine.language = englishLocale }
-        engine.setPitch(if (englishIsNativeMale) 0.96f else 0.80f)
+        engine.setPitch(if (englishIsNativeMale) 0.96f else 0.76f)
         engine.setSpeechRate(if (slow) 0.55f else 0.80f)
     }
 
@@ -192,39 +285,55 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         return result >= TextToSpeech.LANG_AVAILABLE
     }
 
+    private fun speakEnglishInternal(englishSentence: String, slow: Boolean, flush: Boolean) {
+        val engine = tts ?: return
+        if (!_ttsReady.value) return
+        applyEnglishTeacherVoice(engine, slow = slow)
+        val id = "en_${utteranceCounter.incrementAndGet()}"
+        engine.speak(
+            englishSentence,
+            if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,
+            null,
+            id
+        )
+    }
+
+    private fun speakMarathiInternal(text: String, flush: Boolean) {
+        val engine = tts ?: return
+        if (!_ttsReady.value) return
+        applyMarathiTeacherVoice(engine)
+        val id = "mr_${utteranceCounter.incrementAndGet()}"
+        engine.speak(
+            text,
+            if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,
+            null,
+            id
+        )
+    }
+
     fun speakIntroAndEnglish(marathiIntro: String, englishSentence: String) {
         val engine = tts ?: return
         if (!_ttsReady.value) return
         stopSpeaking()
 
-        applyMarathiTeacherVoice(engine)
-        val id1 = "mr_${utteranceCounter.incrementAndGet()}"
-        engine.speak(marathiIntro, TextToSpeech.QUEUE_FLUSH, null, id1)
-        engine.playSilentUtterance(280L, TextToSpeech.QUEUE_ADD, "sil_${utteranceCounter.incrementAndGet()}")
+        val id1 = "mr_intro_${utteranceCounter.incrementAndGet()}"
+        pendingAfterIntroUtteranceId = id1
+        pendingAfterIntroEnglish = englishSentence
 
-        applyEnglishTeacherVoice(engine, slow = false)
-        val id2 = "en_${utteranceCounter.incrementAndGet()}"
-        engine.speak(englishSentence, TextToSpeech.QUEUE_ADD, null, id2)
+        applyMarathiTeacherVoice(engine)
+        engine.speak(marathiIntro, TextToSpeech.QUEUE_FLUSH, null, id1)
     }
 
     fun speakEnglish(englishSentence: String, slow: Boolean = false) {
-        val engine = tts ?: return
         if (!_ttsReady.value) return
         stopSpeaking()
-
-        applyEnglishTeacherVoice(engine, slow = slow)
-        val id = "en_${utteranceCounter.incrementAndGet()}"
-        engine.speak(englishSentence, TextToSpeech.QUEUE_FLUSH, null, id)
+        speakEnglishInternal(englishSentence, slow = slow, flush = true)
     }
 
     fun speakMarathi(text: String) {
-        val engine = tts ?: return
         if (!_ttsReady.value) return
         stopSpeaking()
-
-        applyMarathiTeacherVoice(engine)
-        val id = "mr_${utteranceCounter.incrementAndGet()}"
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
+        speakMarathiInternal(text, flush = true)
     }
 
     fun speakLetter(letter: Char) {
@@ -245,6 +354,9 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
         if (clean.isEmpty()) return
 
         stopSpeaking()
+        isSpellingSequenceActive = true
+        pendingSpellingMeaning = marathiMeaning.takeIf { it.isNotBlank() }
+
         applyEnglishTeacherVoice(engine, slow = false)
         engine.setSpeechRate(0.75f)
 
@@ -257,22 +369,18 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
 
         engine.setSpeechRate(0.78f)
         val finalId = "spell_word_end_${utteranceCounter.incrementAndGet()}"
+        pendingSpellEndUtteranceId = finalId
         engine.speak(clean, TextToSpeech.QUEUE_ADD, null, finalId)
-
-        if (marathiMeaning.isNotBlank()) {
-            engine.playSilentUtterance(280L, TextToSpeech.QUEUE_ADD, "sil_${utteranceCounter.incrementAndGet()}")
-            applyMarathiTeacherVoice(engine)
-            val mrId = "spell_mr_${utteranceCounter.incrementAndGet()}"
-            engine.speak("म्हणजे $marathiMeaning", TextToSpeech.QUEUE_ADD, null, mrId)
-        }
     }
 
     fun speakMeaningOnly(marathiMeaning: String) {
-        val engine = tts ?: return
         if (!_ttsReady.value || marathiMeaning.isBlank()) return
-        applyMarathiTeacherVoice(engine)
-        val id = "spell_mr_only_${utteranceCounter.incrementAndGet()}"
-        engine.speak("म्हणजे $marathiMeaning", TextToSpeech.QUEUE_ADD, null, id)
+        if (isSpellingSequenceActive) {
+            // Queue cleanly to run right after the English word finishes without changing voice mid-spelling
+            pendingSpellingMeaning = marathiMeaning
+            return
+        }
+        speakMarathiInternal("म्हणजे $marathiMeaning", flush = false)
     }
 
     fun speakEssayAloud(englishLines: List<String>, slow: Boolean = false) {
@@ -292,6 +400,13 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
     }
 
     fun stopSpeaking() {
+        speechGeneration++
+        mainHandler.removeCallbacksAndMessages(null)
+        pendingSpellEndUtteranceId = null
+        pendingSpellingMeaning = null
+        isSpellingSequenceActive = false
+        pendingAfterIntroUtteranceId = null
+        pendingAfterIntroEnglish = null
         activeUtteranceCount = 0
         _isSpeaking.value = false
         _activeSpellingIndex.value = -1
@@ -470,18 +585,22 @@ class RobbyVoiceManager(private val context: Context) : TextToSpeech.OnInitListe
     }
 
     private companion object {
-        // Common Google TTS male voice identifiers for Indian English & Marathi/Hindi
+        // Verified Google Android TTS voice gender identifiers
         val ENGLISH_MALE_HINTS = listOf(
             "en-in-x-end", "en-in-x-ene", "wavenet-b", "wavenet-c", "neural2-b",
             "en-us-x-tpd", "en-us-x-iom", "en-gb-x-rjs", "en-gb-x-gbd"
         )
         val MARATHI_MALE_HINTS = listOf(
-            "mr-in-x-mrb", "mr-in-x-mrd", "hi-in-x-hid", "hi-in-x-hic",
-            "wavenet-b", "neural2-b", "standard-b"
+            "mr-in-x-mrb", "mr-in-x-mrd", "wavenet-b", "neural2-b", "standard-b"
+        )
+        val HINDI_MALE_HINTS = listOf(
+            "hi-in-x-hid", "hi-in-x-hie", "wavenet-b", "neural2-b", "standard-b"
         )
         val FEMALE_HINTS = listOf(
-            "en-in-x-ena", "en-in-x-enc", "en-in-x-ahp", "mr-in-x-mrf",
-            "hi-in-x-hia", "wavenet-a", "wavenet-c", "neural2-a"
+            "en-in-x-ena", "en-in-x-enc", "en-in-x-ahp",
+            "mr-in-x-mrf",
+            "hi-in-x-hia", "hi-in-x-hic", "hi-in-x-cfn#female",
+            "wavenet-a", "wavenet-c", "neural2-a"
         )
     }
 }

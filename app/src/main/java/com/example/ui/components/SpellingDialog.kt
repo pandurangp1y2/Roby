@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.R
+import com.example.audio.EnglishToDevanagari
 import com.example.ui.theme.BlockColors
 import com.example.ui.theme.CardWhite
 import com.example.ui.theme.CreamBgTop
@@ -198,18 +200,20 @@ fun SpellingDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Hyphenated reading strip like W - A - T - E - R
+                // Devanagari pronunciation badge (avoids repeating the spelling twice)
+                val pronunciation = remember(word) { EnglishToDevanagari.transliterate(word) }
                 Surface(
-                    color = MarigoldLight.copy(alpha = 0.5f),
-                    shape = RoundedCornerShape(14.dp)
+                    color = MarigoldLight.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.testTag("spelling_pronunciation")
                 ) {
                     Text(
-                        text = letters.joinToString(" - "),
+                        text = "उच्चार: $pronunciation",
                         style = MaterialTheme.typography.titleMedium.copy(
-                            letterSpacing = 1.sp
+                            fontWeight = FontWeight.SemiBold
                         ),
                         color = InkDark,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
                     )
                 }
 

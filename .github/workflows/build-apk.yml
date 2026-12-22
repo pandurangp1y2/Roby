@@ -178,8 +178,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: robby-latest
-          name: "रॉबी - यादव सर (माझा इंग्लिश मित्र) v4.0"
-          body: "मोठा अपडेट! १) शब्दावर टॅप केल्यावर स्पेलिंग + इंग्रजी उच्चार + लगेच मराठी अर्थ दिसेल व ऐकूही येईल! २) स्वतंत्र 'निबंध' टॅब — मराठीत ८-१० ओळी बोला किंवा विषय निवडा आणि अचूक इंग्रजी निबंध उच्चार व अर्थासह तयार करा!\n\nवेगवान लिंक:\nhttps://raw.githubusercontent.com/pandurangp1y2/Roby/download/Robby-Marathi-English.apk"
+          name: "रॉबी - यादव सर (माझा इंग्लिश मित्र) v4.1"
+          body: "नवीन सुधारणा! १) स्पेलिंग कार्डमध्ये दोनदा स्पेलिंगऐवजी आता शब्दाचा देवनागरी उच्चार ('उच्चार: आर') दिसतो! २) अक्षरे, शब्द आणि मराठी अर्थ या सगळ्यांसाठी एकसमान पुरुषाचा आवाज! ३) भाषांतर आता पुन्हा आधीपेक्षा खूप जलद (शब्दार्थ पार्श्वभूमीत तयार होतात)!\n\nवेगवान लिंक:\nhttps://raw.githubusercontent.com/pandurangp1y2/Roby/download/Robby-Marathi-English.apk"
           files: app/build/outputs/apk/release/Robby-Marathi-English.apk
           make_latest: true
 
@@ -197,6 +197,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Robby-Marathi-English.apk
-          git commit -m "Publish Robby-Marathi-English.apk v4.0 ($SIZE)"
+          git commit -m "Publish Robby-Marathi-English.apk v4.1 ($SIZE)"
           git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" download
           echo "::notice::Backup direct download URL: https://raw.githubusercontent.com/${{ github.repository }}/download/Robby-Marathi-English.apk"

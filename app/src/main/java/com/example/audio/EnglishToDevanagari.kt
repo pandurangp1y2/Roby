@@ -145,7 +145,10 @@ object EnglishToDevanagari {
         "one" to "वन", "two" to "टू", "three" to "थ्री", "four" to "फोर", "five" to "फाईव्ह",
         "six" to "सिक्स", "seven" to "सेव्हन", "eight" to "एट", "nine" to "नाईन", "ten" to "टेन",
         "eleven" to "इलेव्हन", "twelve" to "ट्वेल्व्ह", "twenty" to "ट्वेन्टी", "hundred" to "हंड्रेड",
-        "first" to "फर्स्ट", "second" to "सेकंड", "third" to "थर्ड", "fourth" to "फोर्थ"
+        "first" to "फर्स्ट", "second" to "सेकंड", "third" to "थर्ड", "fourth" to "फोर्थ",
+        "dear" to "डिअर", "ones" to "वन्स", "mouse" to "माऊस", "rat" to "रॅट",
+        "mobile" to "मोबाईल", "charging" to "चार्जिंग", "full" to "फुल", "found" to "फाउंड",
+        "phone" to "फोन", "battery" to "बॅटरी", "switch" to "स्विच", "important" to "इम्पॉर्टंट"
     )
 
     fun transliterate(englishSentence: String): String {

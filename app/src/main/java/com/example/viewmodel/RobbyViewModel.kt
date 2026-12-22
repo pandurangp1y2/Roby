@@ -136,6 +136,7 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
     private var celebrationJob: Job? = null
     private var badgeBannerJob: Job? = null
     private var translationJob: Job? = null
+    private var prefetchJob: Job? = null
 
     fun selectTab(tab: AppTab) {
         if (tab != AppTab.HOME) {
@@ -202,6 +203,7 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         translationJob?.cancel()
+        prefetchJob?.cancel()
         _uiState.update {
             it.copy(
                 marathiInput = "",
@@ -236,6 +238,10 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
                     autoSpeak = true,
                     askedQuery = cleaned
                 )
+                // Prefetch meanings for unknown words silently so word taps are instant with 0ms translation overhead
+                prefetchJob = viewModelScope.launch {
+                    smartTranslator.prefetchWordMeanings(englishSentence, cleaned)
+                }
             }.onFailure { err ->
                 // Transparent error reporting — never teach kids a wrong/guessed translation!
                 val rawErr = err.message.orEmpty().trim()
@@ -320,6 +326,7 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearActivePhrase() {
         translationJob?.cancel()
+        prefetchJob?.cancel()
         voiceManager.stopSpeaking()
         voiceManager.stopListening()
         _uiState.update {

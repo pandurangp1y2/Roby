@@ -23,8 +23,8 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "SmartTranslator"
-private const val PRIMARY_TIMEOUT_MS = 8_000L
-private const val FALLBACK_TIMEOUT_MS = 16_000L
+private const val PRIMARY_TIMEOUT_MS = 10_000L
+private const val FALLBACK_TIMEOUT_MS = 14_000L
 private const val ESSAY_PRIMARY_TIMEOUT_MS = 18_000L
 private const val ESSAY_FALLBACK_TIMEOUT_MS = 28_000L
 
@@ -61,16 +61,7 @@ class SmartTranslator {
     private val sentenceSchema = Schema.obj(
         properties = mapOf(
             "english" to Schema.string(description = "Exact simple English sentence."),
-            "devanagariPronunciation" to Schema.string(description = "Accurate Marathi Devanagari pronunciation."),
-            "wordMeanings" to Schema.array(
-                items = Schema.obj(
-                    properties = mapOf(
-                        "word" to Schema.string(description = "English word from sentence"),
-                        "meaning" to Schema.string(description = "Short Marathi meaning (1-2 words)")
-                    )
-                ),
-                description = "Marathi meanings for every English word in the sentence."
-            )
+            "devanagariPronunciation" to Schema.string(description = "Accurate Marathi Devanagari pronunciation.")
         )
     )
 
@@ -81,8 +72,7 @@ class SmartTranslator {
             Use context carefully:
             - "मोबाईलची चार्जिंग फुल झाली आहे" -> english: "The mobile charging is full.", devanagariPronunciation: "द मोबाईल चार्जिंग इज फुल."
             - "उंदीर सापडला नाही" -> english: "The mouse was not found.", devanagariPronunciation: "द माऊस वॉज नॉट फाउंड."
-            Also return short Marathi meanings (1-2 words each) for all words in `english` inside `wordMeanings`.
-            JSON only. No praise or extra text.
+            JSON only. No extra text.
             """.trimIndent()
         )
     }
@@ -90,6 +80,19 @@ class SmartTranslator {
     private val wordMeaningSchema = Schema.obj(
         properties = mapOf(
             "meaning" to Schema.string(description = "Simple Marathi meaning in 1-3 words.")
+        )
+    )
+
+    private val batchWordMeaningsSchema = Schema.obj(
+        properties = mapOf(
+            "items" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "word" to Schema.string(),
+                        "meaning" to Schema.string(description = "1-2 word Marathi meaning")
+                    )
+                )
+            )
         )
     )
 
@@ -138,7 +141,7 @@ class SmartTranslator {
                 responseMimeType = "application/json"
                 responseSchema = schema
                 maxOutputTokens = maxTokens
-                temperature = 0.1f
+                temperature = 0.0f
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = level
                 }
@@ -146,10 +149,10 @@ class SmartTranslator {
         )
 
     private val primarySentenceModel by lazy {
-        buildModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, sentenceSchema, 700, sentenceSystemInstruction)
+        buildModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, sentenceSchema, 160, sentenceSystemInstruction)
     }
     private val fallbackSentenceModel by lazy {
-        buildModel("gemini-4-hydrogen", ThinkingLevel.LOW, sentenceSchema, 1024, sentenceSystemInstruction)
+        buildModel("gemini-4-hydrogen", ThinkingLevel.LOW, sentenceSchema, 256, sentenceSystemInstruction)
     }
 
     private val primaryWordModel by lazy {
@@ -157,8 +160,18 @@ class SmartTranslator {
             "gemini-3.5-flash-lite",
             ThinkingLevel.MINIMAL,
             wordMeaningSchema,
-            180,
+            120,
             content { text("Return the simple 1-3 word Marathi meaning of the requested English word in context. JSON only.") }
+        )
+    }
+
+    private val batchWordModel by lazy {
+        buildModel(
+            "gemini-3.5-flash-lite",
+            ThinkingLevel.MINIMAL,
+            batchWordMeaningsSchema,
+            320,
+            content { text("Return short 1-2 word Marathi meanings for only the requested English words in sentence context. JSON only.") }
         )
     }
 
@@ -226,11 +239,7 @@ class SmartTranslator {
                 primaryTimeoutMs = PRIMARY_TIMEOUT_MS,
                 fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
             ) { model ->
-                val buffer = StringBuilder()
-                model.generateContentStream(cleaned).collect { chunk ->
-                    buffer.append(chunk.text.orEmpty())
-                }
-                buffer.toString()
+                model.generateContent(cleaned).text.orEmpty()
             }
 
             if (jsonString.isBlank()) {
@@ -244,24 +253,9 @@ class SmartTranslator {
                 return Result.failure(IllegalStateException("Missing english translation"))
             }
 
-            val meaningsMap = mutableMapOf<String, String>()
-            val meaningsArr = json.optJSONArray("wordMeanings")
-            if (meaningsArr != null) {
-                for (i in 0 until meaningsArr.length()) {
-                    val obj = meaningsArr.optJSONObject(i) ?: continue
-                    val w = obj.optString("word").trim()
-                    val m = obj.optString("meaning").trim()
-                    if (w.isNotEmpty() && m.isNotEmpty()) {
-                        meaningsMap[w.lowercase()] = m
-                    }
-                }
-            }
-            MarathiWordMeanings.rememberMeanings(meaningsMap)
-
             val result = SmartTranslation(
                 english = english,
-                devanagariPronunciation = pronunciation.ifBlank { EnglishToDevanagari.transliterate(english) },
-                wordMeanings = meaningsMap
+                devanagariPronunciation = pronunciation.ifBlank { EnglishToDevanagari.transliterate(english) }
             )
             if (sentenceCache.size < 200) {
                 sentenceCache[cacheKey] = result
@@ -283,11 +277,7 @@ class SmartTranslator {
         return try {
             val prompt = "Word: \"$clean\"\nSentence: \"$sentenceContext\""
             val jsonString = withTimeout(6_000L) {
-                val buffer = StringBuilder()
-                primaryWordModel.generateContentStream(prompt).collect { chunk ->
-                    buffer.append(chunk.text.orEmpty())
-                }
-                buffer.toString()
+                primaryWordModel.generateContent(prompt).text.orEmpty()
             }
             val meaning = JSONObject(jsonString).optString("meaning").trim()
             if (meaning.isNotEmpty()) {
@@ -301,6 +291,44 @@ class SmartTranslator {
         } catch (e: Exception) {
             Log.w(TAG, "Word meaning lookup failed for $clean", e)
             null
+        }
+    }
+
+    /**
+     * Silently prefetches Marathi meanings for any unknown words in the displayed sentence
+     * AFTER the translation card is already shown and speaking — adds 0ms to translation latency.
+     */
+    suspend fun prefetchWordMeanings(englishSentence: String, marathiContext: String) {
+        val unknownWords = englishSentence
+            .split(Regex("\\s+"))
+            .map { token -> token.filter { it.isLetter() }.lowercase() }
+            .filter { it.length >= 2 && MarathiWordMeanings.lookup(it) == null }
+            .distinct()
+        if (unknownWords.isEmpty()) return
+
+        try {
+            val prompt = "Sentence: \"$englishSentence\" (Marathi: \"$marathiContext\")\nWords: ${unknownWords.joinToString(", ")}"
+            val jsonString = withTimeout(8_000L) {
+                batchWordModel.generateContent(prompt).text.orEmpty()
+            }
+            if (jsonString.isBlank()) return
+            val arr = JSONObject(jsonString).optJSONArray("items") ?: return
+            val map = mutableMapOf<String, String>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val w = obj.optString("word").trim()
+                val m = obj.optString("meaning").trim()
+                if (w.isNotEmpty() && m.isNotEmpty()) {
+                    map[w] = m
+                }
+            }
+            if (map.isNotEmpty()) {
+                MarathiWordMeanings.rememberMeanings(map)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "Background word meaning prefetch skipped", e)
         }
     }
 
