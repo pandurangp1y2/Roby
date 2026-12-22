@@ -65,7 +65,11 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace -Pandroid.builder.sdkDownload=true
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace -Pandroid.builder.sdkDownload=true || (
+            echo "Retrying Gradle build after transient network issue..."
+            sleep 5
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace -Pandroid.builder.sdkDownload=true
+          )
           cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Robby-Marathi-English.apk
 
       - name: Upload APK as Artifact
