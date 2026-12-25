@@ -234,7 +234,13 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
             .replace(Regex("[?!.,।/\"'()]+"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
+        val exactAliasId = mapOf(
+            "मला पाणी हवे आहे" to "school_2",
+            "पाणी हवे आहे" to "school_2"
+        )[queryNorm]
+
         val exactCurated = OfflineDictionary.phrases.firstOrNull { item ->
+            if (exactAliasId != null && item.id == exactAliasId) return@firstOrNull true
             val mrNorm = item.marathi.lowercase()
                 .replace(Regex("[?!.,।/\"'()]+"), " ")
                 .replace(Regex("\\s+"), " ")
@@ -319,8 +325,8 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
                 val errText = rawErr.lowercase()
                 val shortCode = rawErr.take(90).ifBlank { err.javaClass.simpleName }
                 val friendlyMessage = when {
-                    "app check" in errText || "403" in errText || "attestation" in errText ->
-                        "स्मार्ट AI सुरक्षा पडताळणी अपूर्ण आहे (कोड: $shortCode)."
+                    "app check" in errText || "token is invalid" in errText || "403" in errText || "attestation" in errText ->
+                        "सुरक्षा पडताळणी टोकन जुने झाले आहे. कृपया फोनची तारीख व वेळ 'Automatic' तपासा आणि 'पुन्हा प्रयत्न करा' दाबा! ($shortCode)"
                     "quota" in errText || "429" in errText ->
                         "आत्ता खूप विनंत्या आल्या आहेत. कृपया काही सेकंदांनी पुन्हा प्रयत्न करा!"
                     "timeout" in errText ->

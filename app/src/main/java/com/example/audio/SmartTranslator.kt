@@ -14,15 +14,18 @@ import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
+import com.google.firebase.appcheck.FirebaseAppCheck
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
 
 private const val TAG = "SmartTranslator"
 private const val PRIMARY_TIMEOUT_MS = 11_000L
@@ -221,6 +224,37 @@ class SmartTranslator {
         return JSONObject(jsonSlice)
     }
 
+    private fun isAppCheckError(e: Exception): Boolean {
+        val combined = "${e.message.orEmpty()} ${e.cause?.message.orEmpty()}".lowercase()
+        return "app check" in combined ||
+            "token is invalid" in combined ||
+            "attestation" in combined ||
+            "403" in combined
+    }
+
+    private suspend fun refreshAppCheckToken(): Pair<Boolean, String?> = suspendCancellableCoroutine { cont ->
+        try {
+            FirebaseAppCheck.getInstance().getAppCheckToken(true)
+                .addOnCompleteListener { task ->
+                    if (cont.isActive) {
+                        if (task.isSuccessful) {
+                            cont.resume(true to null)
+                        } else {
+                            val err = task.exception?.message?.take(80)
+                                ?: task.exception?.javaClass?.simpleName
+                            Log.w(TAG, "App Check token force-refresh returned failure: $err", task.exception)
+                            cont.resume(false to err)
+                        }
+                    }
+                }
+        } catch (e: Exception) {
+            Log.w(TAG, "App Check token force-refresh threw", e)
+            if (cont.isActive) {
+                cont.resume(false to (e.message?.take(80) ?: e.javaClass.simpleName))
+            }
+        }
+    }
+
     private suspend fun runWithFallback(
         primary: GenerativeModel,
         fallback: GenerativeModel,
@@ -228,7 +262,9 @@ class SmartTranslator {
         fallbackTimeoutMs: Long,
         block: suspend (GenerativeModel) -> String
     ): String {
-        // Attempt primary up to 2 times (brief 350ms wait absorbs momentary 5G/Wi-Fi handoff drops)
+        var refreshedAppCheck = false
+        var lastRefreshErr: String? = null
+        // Attempt primary up to 2 times (brief wait absorbs 5G handoff drops or stale App Check tokens)
         repeat(2) { attempt ->
             try {
                 return withTimeout(primaryTimeoutMs) { block(primary) }
@@ -238,14 +274,44 @@ class SmartTranslator {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (isAppCheckError(e) && !refreshedAppCheck) {
+                    refreshedAppCheck = true
+                    Log.w(TAG, "App Check token rejected; forcing token refresh and retrying", e)
+                    val (ok, err) = refreshAppCheckToken()
+                    lastRefreshErr = err
+                    if (!ok && !err.isNullOrBlank()) {
+                        Log.w(TAG, "App Check refresh failed before retry: $err")
+                    }
+                    delay(450L)
+                    return@repeat
+                }
                 if (!isTransientAiFailure(e)) {
+                    if (isAppCheckError(e) && !lastRefreshErr.isNullOrBlank()) {
+                        throw IllegalStateException("App Check invalid (refresh: $lastRefreshErr)", e)
+                    }
                     throw e
                 }
                 Log.w(TAG, "Primary attempt ${attempt + 1} hit transient error", e)
                 if (attempt == 0) delay(350L)
             }
         }
-        return withTimeout(fallbackTimeoutMs) { block(fallback) }
+        return try {
+            withTimeout(fallbackTimeoutMs) { block(fallback) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isAppCheckError(e) && !refreshedAppCheck) {
+                Log.w(TAG, "Fallback hit App Check error; forcing token refresh and retrying", e)
+                val (_, err) = refreshAppCheckToken()
+                lastRefreshErr = err
+                delay(450L)
+                withTimeout(fallbackTimeoutMs) { block(fallback) }
+            } else if (isAppCheckError(e) && !lastRefreshErr.isNullOrBlank()) {
+                throw IllegalStateException("App Check invalid (refresh: $lastRefreshErr)", e)
+            } else {
+                throw e
+            }
+        }
     }
 
     suspend fun translate(marathiText: String): Result<SmartTranslation> {

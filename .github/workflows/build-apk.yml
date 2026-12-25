@@ -178,8 +178,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: robby-latest
-          name: "रॉबी - यादव सर (माझा इंग्लिश मित्र) v4.2"
-          body: "महत्त्वाच्या सुधारणा! १) भारतीय इंग्रजी उच्चार (en-IN) — आता अमेरिकन/ब्रिटिशऐवजी स्पष्ट भारतीय उच्चार! २) 'हळू ऐका' बटण दाबल्यावर आता प्रत्येक शब्द मोठ्या विरामसह खरोखर खूप हळू ऐकू येतो! ३) इंटरनेट थोडं हळू असलं तरी आपोआप पुन्हा प्रयत्न व 'पुन्हा प्रयत्न करा' बटण! ४) होम स्क्रीनवर 🔊 आवाज सेटिंग बटण — हवे असल्यास पुरुष/भारतीय आवाज थेट निवडा किंवा डाउनलोड करा!\n\nवेगवान लिंक:\nhttps://raw.githubusercontent.com/pandurangp1y2/Roby/download/Robby-Marathi-English.apk"
+          name: "रॉबी - यादव सर (माझा इंग्लिश मित्र) v4.3"
+          body: "महत्त्वाची दुरुस्ती! १) 'App Check token is invalid' आल्यास आता ॲप आपोआप नवीन सुरक्षा टोकन घेऊन पुन्हा प्रयत्न करते! २) भारतीय इंग्रजी उच्चार (en-IN), खरोखर हळू ऐकण्याची सोय, आणि 🔊 आवाज सेटिंग बटण! ३) 'मला पाणी हवे आहे' सारखी प्रमुख वाक्ये ऑफलाईनही लगेच चालतात!\n\nवेगवान लिंक:\nhttps://raw.githubusercontent.com/pandurangp1y2/Roby/download/Robby-Marathi-English.apk"
           files: app/build/outputs/apk/release/Robby-Marathi-English.apk
           make_latest: true
 
@@ -197,6 +197,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Robby-Marathi-English.apk
-          git commit -m "Publish Robby-Marathi-English.apk v4.2 ($SIZE)"
+          git commit -m "Publish Robby-Marathi-English.apk v4.3 ($SIZE)"
           git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" download
           echo "::notice::Backup direct download URL: https://raw.githubusercontent.com/${{ github.repository }}/download/Robby-Marathi-English.apk"
