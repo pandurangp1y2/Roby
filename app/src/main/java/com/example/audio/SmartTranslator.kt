@@ -17,15 +17,17 @@ import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "SmartTranslator"
-private const val PRIMARY_TIMEOUT_MS = 10_000L
-private const val FALLBACK_TIMEOUT_MS = 14_000L
-private const val ESSAY_PRIMARY_TIMEOUT_MS = 18_000L
+private const val PRIMARY_TIMEOUT_MS = 11_000L
+private const val FALLBACK_TIMEOUT_MS = 16_000L
+private const val ESSAY_PRIMARY_TIMEOUT_MS = 20_000L
 private const val ESSAY_FALLBACK_TIMEOUT_MS = 28_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
@@ -40,6 +42,14 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "rate limit",
     "too many requests",
     "deadline exceeded",
+    "timeout",
+    "timed out",
+    "connection reset",
+    "broken pipe",
+    "unable to resolve",
+    "failed to connect",
+    "network",
+    "temporarily",
 )
 
 data class SmartTranslation(
@@ -183,18 +193,32 @@ class SmartTranslator {
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) {
+        if (e is RequestTimeoutException || e is QuotaExceededException || e is IOException || e.cause is IOException) {
             return true
         }
-        if (e is ServerException) {
-            val message = e.message.orEmpty().lowercase()
-            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
-                return false
-            }
-            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        val message = e.message.orEmpty().lowercase()
+        val causeMsg = e.cause?.message.orEmpty().lowercase()
+        val combined = "$message $causeMsg"
+        if ("app check" in combined || "invalid site key" in combined || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(combined)) {
+            return false
         }
-        return false
+        if (e is ServerException) {
+            return true
+        }
+        return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(combined) ||
+            TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in combined }
+    }
+
+    private fun extractJsonObject(raw: String): JSONObject {
+        val trimmed = raw.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val start = trimmed.indexOf('{')
+        val end = trimmed.lastIndexOf('}')
+        val jsonSlice = if (start >= 0 && end > start) trimmed.substring(start, end + 1) else trimmed
+        return JSONObject(jsonSlice)
     }
 
     private suspend fun runWithFallback(
@@ -204,18 +228,22 @@ class SmartTranslator {
         fallbackTimeoutMs: Long,
         block: suspend (GenerativeModel) -> String
     ): String {
-        try {
-            return withTimeout(primaryTimeoutMs) { block(primary) }
-        } catch (e: TimeoutCancellationException) {
-            currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out after ${primaryTimeoutMs}ms; falling back", e)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) {
+        // Attempt primary up to 2 times (brief 350ms wait absorbs momentary 5G/Wi-Fi handoff drops)
+        repeat(2) { attempt ->
+            try {
+                return withTimeout(primaryTimeoutMs) { block(primary) }
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                Log.w(TAG, "Primary attempt ${attempt + 1} timed out after ${primaryTimeoutMs}ms", e)
+            } catch (e: CancellationException) {
                 throw e
+            } catch (e: Exception) {
+                if (!isTransientAiFailure(e)) {
+                    throw e
+                }
+                Log.w(TAG, "Primary attempt ${attempt + 1} hit transient error", e)
+                if (attempt == 0) delay(350L)
             }
-            Log.w(TAG, "Primary model hit transient error; falling back", e)
         }
         return withTimeout(fallbackTimeoutMs) { block(fallback) }
     }
@@ -246,7 +274,7 @@ class SmartTranslator {
                 return Result.failure(IllegalStateException("Empty AI response"))
             }
 
-            val json = JSONObject(jsonString)
+            val json = extractJsonObject(jsonString)
             val english = json.optString("english").trim()
             val pronunciation = json.optString("devanagariPronunciation").trim()
             if (english.isBlank()) {
@@ -279,7 +307,7 @@ class SmartTranslator {
             val jsonString = withTimeout(6_000L) {
                 primaryWordModel.generateContent(prompt).text.orEmpty()
             }
-            val meaning = JSONObject(jsonString).optString("meaning").trim()
+            val meaning = extractJsonObject(jsonString).optString("meaning").trim()
             if (meaning.isNotEmpty()) {
                 MarathiWordMeanings.rememberMeaning(clean, meaning)
                 meaning
@@ -312,7 +340,7 @@ class SmartTranslator {
                 batchWordModel.generateContent(prompt).text.orEmpty()
             }
             if (jsonString.isBlank()) return
-            val arr = JSONObject(jsonString).optJSONArray("items") ?: return
+            val arr = extractJsonObject(jsonString).optJSONArray("items") ?: return
             val map = mutableMapOf<String, String>()
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
@@ -356,7 +384,7 @@ class SmartTranslator {
                 return Result.failure(IllegalStateException("Empty essay response"))
             }
 
-            val json = JSONObject(jsonString)
+            val json = extractJsonObject(jsonString)
             val titleEn = json.optString("titleEnglish").trim().ifBlank { "My Essay" }
             val titleMr = json.optString("titleMarathi").trim().ifBlank { "माझा निबंध" }
             val arr = json.optJSONArray("lines") ?: return Result.failure(IllegalStateException("No essay lines"))

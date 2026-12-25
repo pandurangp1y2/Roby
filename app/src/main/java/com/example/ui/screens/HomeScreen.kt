@@ -40,6 +40,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Stop
@@ -117,6 +119,8 @@ fun HomeScreen(
     onCloseFlashcard: () -> Unit,
     onDismissStatus: () -> Unit,
     onOpenBadges: () -> Unit,
+    onOpenVoiceSettings: () -> Unit,
+    onRetryLastQuery: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -164,32 +168,56 @@ fun HomeScreen(
                     }
                 }
 
-                // Total stars pill (clickable to open Badges tab!)
-                Surface(
-                    color = MarigoldSoft,
-                    shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(2.dp, Marigold),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clickable { onOpenBadges() }
-                        .testTag("header_stars_pill")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        color = RobbyTealSoft,
+                        shape = CircleShape,
+                        border = BorderStroke(1.5.dp, RobbyTeal.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable { onOpenVoiceSettings() }
+                            .testTag("open_voice_settings_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Star,
-                            contentDescription = stringResource(R.string.total_stars),
-                            tint = MarigoldDeep,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "${progress.totalStars}",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = InkDark
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.RecordVoiceOver,
+                                contentDescription = "आवाज सेटिंग",
+                                tint = RobbyTealDark,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    // Total stars pill (clickable to open Badges tab!)
+                    Surface(
+                        color = MarigoldSoft,
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(2.dp, Marigold),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable { onOpenBadges() }
+                            .testTag("header_stars_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = stringResource(R.string.total_stars),
+                                tint = MarigoldDeep,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "${progress.totalStars}",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = InkDark
+                            )
+                        }
                     }
                 }
             }
@@ -248,6 +276,34 @@ fun HomeScreen(
                                 .padding(top = 8.dp)
                                 .height(6.dp)
                         )
+                    }
+                    AnimatedVisibility(
+                        visible = uiState.noExactMatch && uiState.lastQuery.isNotBlank() && !uiState.isTranslating
+                    ) {
+                        Button(
+                            onClick = onRetryLastQuery,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = RobbyTeal,
+                                contentColor = CardWhite
+                            ),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .padding(top = 10.dp)
+                                .heightIn(min = 48.dp)
+                                .testTag("retry_translation_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "पुन्हा प्रयत्न करा",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
                     }
                 }
             }

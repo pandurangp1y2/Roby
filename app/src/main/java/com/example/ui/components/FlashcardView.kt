@@ -227,7 +227,7 @@ fun FlashcardView(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Audio Buttons: Normal (0.8f) & Slow (0.55f)
+            // Audio Buttons: Normal (0.90f) & Slow word-by-word (0.46f + gaps)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)

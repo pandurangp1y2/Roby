@@ -2,6 +2,7 @@ package com.example
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.speech.RecognizerIntent
@@ -78,6 +79,7 @@ import com.example.audio.configureAppCheck
 import com.example.data.AppTab
 import com.example.data.BadgeDefinition
 import com.example.ui.components.SpellingDialog
+import com.example.ui.components.VoiceSettingsDialog
 import com.example.ui.screens.BadgesScreen
 import com.example.ui.screens.DictionaryScreen
 import com.example.ui.screens.EssayScreen
@@ -127,6 +129,7 @@ private fun RobbyAppRoot(
     val activeSpellingIndex by viewModel.activeSpellingIndex.collectAsStateWithLifecycle()
     val systemMicRequest by viewModel.systemMicRequest.collectAsStateWithLifecycle()
     val translatorModelState by viewModel.translatorModelState.collectAsStateWithLifecycle()
+    val voiceInventory by viewModel.voiceInventory.collectAsStateWithLifecycle()
 
     var pendingMicAction by remember { mutableStateOf<PendingMicAction?>(null) }
     var activeSystemMicMode by remember { mutableStateOf(com.example.audio.ListeningMode.NONE) }
@@ -359,6 +362,27 @@ private fun RobbyAppRoot(
             onDismiss = viewModel::closeSpelling
         )
     }
+
+    // Voice Settings Dialog (Indian English & Male Marathi/Hindi selector)
+    if (uiState.showVoiceDialog) {
+        VoiceSettingsDialog(
+            inventory = voiceInventory,
+            onSelectEnglishVoice = viewModel::selectEnglishVoice,
+            onSelectMarathiVoice = viewModel::selectMarathiVoice,
+            onPreviewEnglish = viewModel::previewEnglishVoice,
+            onPreviewMarathi = viewModel::previewMarathiVoice,
+            onResetAuto = viewModel::resetVoicesToAuto,
+            onOpenTtsSettings = {
+                runCatching {
+                    val intent = Intent("com.android.settings.TTS_SETTINGS").apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                }
+            },
+            onDismiss = viewModel::closeVoiceDialog
+        )
+    }
 }
 
 @Composable
@@ -394,7 +418,9 @@ private fun TabContent(
             onNextPhrase = viewModel::showNextPhrase,
             onCloseFlashcard = viewModel::clearActivePhrase,
             onDismissStatus = viewModel::dismissStatus,
-            onOpenBadges = { viewModel.selectTab(AppTab.BADGES) }
+            onOpenBadges = { viewModel.selectTab(AppTab.BADGES) },
+            onOpenVoiceSettings = viewModel::openVoiceDialog,
+            onRetryLastQuery = viewModel::retryLastQuery
         )
 
         AppTab.ESSAY -> EssayScreen(

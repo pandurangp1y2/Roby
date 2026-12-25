@@ -13,6 +13,7 @@ import com.example.audio.RobbyVoiceManager
 import com.example.audio.SmartTranslator
 import com.example.audio.SpeechEvaluator
 import com.example.audio.TranslatorModelState
+import com.example.audio.VoiceInventory
 import com.example.data.AppTab
 import com.example.data.BadgeDefinition
 import com.example.data.EssayResult
@@ -54,6 +55,7 @@ data class RobbyUiState(
     val dictionaryQuery: String = "",
     val celebrating: Boolean = false,
     val isTranslating: Boolean = false,
+    val showVoiceDialog: Boolean = false,
     val statusMessage: String? = null,
     val showBadgeBanner: BadgeDefinition? = null
 )
@@ -67,10 +69,16 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun hasInternetConnection(): Boolean {
         val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return false
-        val network = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            ?: return true // fail open — let actual request decide
+        val activeCaps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        if (activeCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true) {
+            return true
+        }
+        // Handle dual-SIM / Wi-Fi-to-5G handoffs where activeNetwork can be briefly null
+        @Suppress("DEPRECATION")
+        return cm.allNetworks.any { net ->
+            cm.getNetworkCapabilities(net)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        }
     }
 
     private val _uiState = MutableStateFlow(RobbyUiState())
@@ -86,10 +94,73 @@ class RobbyViewModel(application: Application) : AndroidViewModel(application) {
     val audioLevel: StateFlow<Float> = voiceManager.audioLevel
     val activeSpellingIndex: StateFlow<Int> = voiceManager.activeSpellingIndex
     val isSpeaking: StateFlow<Boolean> = voiceManager.isSpeaking
+    val voiceInventory: StateFlow<VoiceInventory> = voiceManager.voiceInventory
     private val _translatorModelState = MutableStateFlow(TranslatorModelState.READY)
     val translatorModelState: StateFlow<TranslatorModelState> = _translatorModelState.asStateFlow()
 
+    init {
+        viewModelScope.launch {
+            combine(
+                progressRepo.preferredEnglishVoiceFlow,
+                progressRepo.preferredMarathiVoiceFlow,
+                voiceManager.ttsReady
+            ) { enPref, mrPref, ready ->
+                Triple(enPref, mrPref, ready)
+            }.collect { (enPref, mrPref, ready) ->
+                if (ready) {
+                    voiceManager.applyPreferredVoices(enPref, mrPref)
+                }
+            }
+        }
+    }
+
     fun retryTranslatorDownload() = Unit
+
+    fun openVoiceDialog() {
+        _uiState.update { it.copy(showVoiceDialog = true) }
+    }
+
+    fun closeVoiceDialog() {
+        voiceManager.stopSpeaking()
+        _uiState.update { it.copy(showVoiceDialog = false) }
+    }
+
+    fun selectEnglishVoice(voiceName: String) {
+        viewModelScope.launch {
+            progressRepo.savePreferredEnglishVoice(voiceName)
+            voiceManager.previewVoice(voiceName, isEnglish = true)
+        }
+    }
+
+    fun selectMarathiVoice(voiceName: String) {
+        viewModelScope.launch {
+            progressRepo.savePreferredMarathiVoice(voiceName)
+            voiceManager.previewVoice(voiceName, isEnglish = false)
+        }
+    }
+
+    fun previewEnglishVoice(voiceName: String) {
+        voiceManager.previewVoice(voiceName, isEnglish = true)
+    }
+
+    fun previewMarathiVoice(voiceName: String) {
+        voiceManager.previewVoice(voiceName, isEnglish = false)
+    }
+
+    fun resetVoicesToAuto() {
+        viewModelScope.launch {
+            progressRepo.savePreferredEnglishVoice(null)
+            progressRepo.savePreferredMarathiVoice(null)
+            voiceManager.applyPreferredVoices(null, null)
+        }
+    }
+
+    fun retryLastQuery() {
+        val last = _uiState.value.lastQuery.trim()
+        if (last.isNotEmpty()) {
+            submitMarathiQuery(last)
+        }
+    }
 
     private val _systemMicRequest = MutableStateFlow<ListeningMode?>(null)
     val systemMicRequest: StateFlow<ListeningMode?> = _systemMicRequest.asStateFlow()

@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -20,7 +21,31 @@ class ProgressRepository(private val context: Context) {
         val KEY_TOTAL_ATTEMPTS = intPreferencesKey("total_attempts")
         val KEY_SPELLED_COUNT = intPreferencesKey("spelled_words_count")
         val KEY_UNLOCKED_BADGES = stringSetPreferencesKey("unlocked_badge_ids")
+        val KEY_PREFERRED_EN_VOICE = stringPreferencesKey("preferred_en_voice")
+        val KEY_PREFERRED_MR_VOICE = stringPreferencesKey("preferred_mr_voice")
         const val PHRASE_STAR_PREFIX = "phrase_stars_"
+    }
+
+    val preferredEnglishVoiceFlow: Flow<String?> = context.robbyDataStore.data.map { prefs ->
+        prefs[KEY_PREFERRED_EN_VOICE]?.takeIf { it.isNotBlank() }
+    }
+
+    val preferredMarathiVoiceFlow: Flow<String?> = context.robbyDataStore.data.map { prefs ->
+        prefs[KEY_PREFERRED_MR_VOICE]?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun savePreferredEnglishVoice(voiceName: String?) {
+        context.robbyDataStore.edit { prefs ->
+            if (voiceName.isNullOrBlank()) prefs.remove(KEY_PREFERRED_EN_VOICE)
+            else prefs[KEY_PREFERRED_EN_VOICE] = voiceName
+        }
+    }
+
+    suspend fun savePreferredMarathiVoice(voiceName: String?) {
+        context.robbyDataStore.edit { prefs ->
+            if (voiceName.isNullOrBlank()) prefs.remove(KEY_PREFERRED_MR_VOICE)
+            else prefs[KEY_PREFERRED_MR_VOICE] = voiceName
+        }
     }
 
     val progressFlow: Flow<ProgressSnapshot> = context.robbyDataStore.data.map { prefs ->
